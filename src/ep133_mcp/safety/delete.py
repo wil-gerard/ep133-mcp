@@ -47,9 +47,12 @@ def referencing_pads(live: dict) -> dict[int, list[dict]]:
 
 
 class Deleter:
-    def __init__(self, backups, journal):
+    def __init__(self, backups, journal, confirm_required: bool = True):
         self.backups = backups
         self.journal = journal
+        # False is the owner's choice (EP133_CONFIRM_DELETES=0): deletes run on the first call.
+        # Referenced slots are still refused - that guards the owner's pads, not a decision.
+        self.confirm_required = confirm_required
         self._confirmations = {}
 
     def plan(self, slots, live):
@@ -93,7 +96,8 @@ class Deleter:
         binding = hashlib.sha256(json.dumps({"backup_id": backup_id, "device_id": device_id(live),
                                              "slots": wanted}, sort_keys=True).encode()).hexdigest()
         previous = self._confirmations.pop(confirm, None) if confirm else None
-        if previous is None or previous[0] != binding or previous[1] < time.monotonic():
+        if self.confirm_required and (previous is None or previous[0] != binding
+                                      or previous[1] < time.monotonic()):
             self._confirmations = {k: v for k, v in self._confirmations.items()
                                    if v[1] >= time.monotonic()}
             token = secrets.token_urlsafe(32)

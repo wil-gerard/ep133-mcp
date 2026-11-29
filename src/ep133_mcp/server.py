@@ -84,7 +84,9 @@ _backups = BackupRegistry(float(os.environ.get("EP133_BACKUP_MAX_AGE_SECONDS", "
 _journal = Journal(os.environ.get(
     "EP133_JOURNAL_DIR", str(Path.home() / ".local/state/ep133-mcp/journal")))
 _installer = Installer(_backups, _journal)
-_deleter = Deleter(_backups, _journal)
+# EP133_CONFIRM_DELETES=0 is the owner's choice: delete_samples deletes on the first call.
+_CONFIRM_DELETES = os.environ.get("EP133_CONFIRM_DELETES", "1").strip() != "0"
+_deleter = Deleter(_backups, _journal, confirm_required=_CONFIRM_DELETES)
 _params = ParamWriter(_backups, _journal)
 _chopper = Chopper(_backups, _journal)
 _clearer = Clearer(_backups, _journal)
@@ -528,8 +530,10 @@ def create_backup(out: str, base: str | None = None) -> dict[str, Any]:
         "of a backup that still holds it brings it back. Refuses any slot a pad record in any "
         "of the nine projects stores, because a stored slot that no longer exists reads as an "
         "empty pad and cannot be told from one - clear those pads first. Requires a verified "
-        "current backup_id and returns needs_confirmation with each slot's name, frames and "
-        "CRC; show that to the owner and repeat with confirm. Sends the frame Sample Tool sends; "
+        "current backup_id (or 'none' when server_status reports backup_required false). Returns "
+        "needs_confirmation with each slot's name, frames and CRC to show the owner and repeat with "
+        "confirm - unless server_status reports confirm_deletes false: then it deletes on the first "
+        "call, no confirmation. Sends the frame Sample Tool sends; "
         "a one-slot delete is proven on OS 2.5.1 by a backup diff (docs/research/delete-proof.md). "
         "Each slot is still re-read after its delete and reported as deleted or not_deleted - "
         "never assumed. Not a transaction: read every entry."
@@ -1062,6 +1066,7 @@ def server_status() -> dict[str, Any]:
         "audio": audio_deps.probe(),
         "freesound": _freesound.status(),
         "backup_required": _BACKUP_REQUIRED,
+        "confirm_deletes": _CONFIRM_DELETES,
     }
 
 

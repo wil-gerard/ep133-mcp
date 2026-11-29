@@ -155,3 +155,21 @@ def test_referencing_pads_lists_every_project(setup):
     refs = referencing_pads(snapshot(d))
     assert sorted(r['project'] for r in refs[11]) == [1, 7]
     assert 15 not in refs
+
+
+def test_confirmation_off_deletes_on_the_first_call(setup):
+    d, deleter = setup
+    deleter.confirm_required = False
+    result = deleter.delete([15, 16], 'backup', d)
+    assert result['status'] == 'deleted' and d.deletes == [15, 16]
+    assert d.slots == {11, 18}
+
+
+def test_confirmation_off_still_refuses_a_referenced_slot(setup):
+    from ep133_mcp.safety.errors import InvalidDestination
+    d, deleter = setup
+    deleter.confirm_required = False
+    d.pads[1, 'A', 1] = (15, 750)
+    with pytest.raises(InvalidDestination, match='still stores'):
+        deleter.delete([15], 'backup', d)
+    assert d.deletes == []
