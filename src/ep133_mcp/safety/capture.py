@@ -28,6 +28,7 @@ import wave
 import zipfile
 import zlib
 
+from ..protocol.payloads import SAMPLE_ROOT
 from ..protocol.projects import PAK_RELEASE, generated_at
 from .backup import LIBRARY_SLOTS
 from .errors import InvalidBackup
@@ -147,7 +148,8 @@ def create_backup(device, out, base=None, progress=None) -> dict:
 
     projects_tar = {n: device.project_tar(n) for n in range(1, 10)}
     device.begin_read()
-    slots = [slot for slot in LIBRARY_SLOTS if device.slot_exists(slot)]
+    slots = sorted(e['node'] for e in device.list_directory(SAMPLE_ROOT)
+                   if e['kind'] == 'file' and e['node'] in LIBRARY_SLOTS)
 
     sounds: dict[str, bytes] = {}
     read_bytes = reused = failed = 0

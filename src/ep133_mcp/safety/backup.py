@@ -14,6 +14,7 @@ import zipfile
 import wave
 import zlib
 
+from ..protocol.payloads import SAMPLE_ROOT
 from ..protocol.projects import stored_pads
 from .errors import BackupStale, InvalidBackup
 
@@ -102,7 +103,10 @@ def snapshot(device) -> dict:
         raise InvalidBackup('Slot zero did not match the observed empty sentinel',
                             observed=sentinel, expected={},
                             next_step='Inspect slot zero before verifying this firmware.')
-    slots = {slot for slot in LIBRARY_SLOTS if device.slot_exists(slot)}
+    # One FILE_LIST of the sounds root names every occupied slot; it matched a 999-slot probe
+    # exactly on the owner's device (2026-11-29) in 0.01 s instead of 1.5 s.
+    slots = {e['node'] for e in device.list_directory(SAMPLE_ROOT)
+             if e['kind'] == 'file' and e['node'] in LIBRARY_SLOTS}
     pads = {}
     try:
         for project in range(1, 10):

@@ -64,7 +64,9 @@ class SampleRoot:
 
 
 class DeviceSession:
-    def __init__(self, inter_message_delay_s: float = 0.01, timeout_s: float = 5.0):
+    # Every request already waits for its reply, so a pause after sending only adds time; Sample
+    # Tool sends the next page as soon as the reply lands (ep133-krate upload capture, ~5 ms/page).
+    def __init__(self, inter_message_delay_s: float = 0.0, timeout_s: float = 5.0):
         self._delay = inter_message_delay_s
         self._timeout = timeout_s
         self._ids = RequestIds()

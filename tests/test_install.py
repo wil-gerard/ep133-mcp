@@ -36,6 +36,11 @@ class FakeDevice:
     def slot_exists(self, slot):
         return slot in self.slots
 
+    def list_directory(self, node):
+        assert node == 1000, 'only the sounds root is listed'
+        return [{'node': slot, 'flags': 29, 'size': 0, 'name': f'{slot:03}.pcm', 'kind': 'file'}
+                for slot in sorted(self.slots)]
+
     def sample_root(self):
         return SimpleNamespace(free_space_in_bytes=self.free)
 

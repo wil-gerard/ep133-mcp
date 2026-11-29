@@ -31,8 +31,14 @@ def fake_device():
     return SimpleNamespace(
         greet=Mock(return_value=SimpleNamespace(sku='TE032AS001', os_version='2.5.1',
                                                 product='EP-133', serial='test')),
-        begin_read=Mock(), metadata=Mock(return_value={}), slot_exists=Mock(side_effect=lambda slot: slot == 16),
-        project_tar=Mock(return_value=archive()))
+        begin_read=Mock(), metadata=Mock(return_value={}), project_tar=Mock(return_value=archive()),
+        list_directory=listing({16}))
+
+
+def listing(slots):
+    """A FILE_LIST of the sounds root holding these slots."""
+    return Mock(side_effect=lambda node: [{'node': slot, 'flags': 29, 'size': 2, 'name': f'{slot:03}.pcm',
+                                           'kind': 'file'} for slot in sorted(slots)])
 
 
 def test_current_backup_revalidated_before_use(tmp_path):
@@ -44,8 +50,8 @@ def test_current_backup_revalidated_before_use(tmp_path):
     assert 'serial' not in result
     registry.require_current(result['backup_id'], device)
     assert device.project_tar.call_count == 18
-    assert device.slot_exists.call_count == 1998
-    device.slot_exists.side_effect = lambda slot: slot in (16, 17)
+    assert device.list_directory.call_count == 2
+    device.list_directory = listing({16, 17})
     with pytest.raises(BackupStale):
         registry.require_current(result['backup_id'], device)
     with pytest.raises(BackupStale):
@@ -135,7 +141,7 @@ def test_age_configuration_must_be_finite_positive(age):
 
 def test_empty_slot_zero_is_not_library_audio(tmp_path):
     path, device = make_backup(tmp_path), fake_device()
-    device.slot_exists.side_effect = lambda slot: slot in (0, 16)
+    device.list_directory = listing({0, 16})
     registry = BackupRegistry()
     assert registry.verify(path, device)['status'] == 'current'
     device.metadata.return_value = {'name': 'unexpected audio', 'crc': 12}
@@ -158,8 +164,10 @@ class CapturingDevice:
     def begin_read(self):
         return None
 
-    def slot_exists(self, slot):
-        return slot in self.pcm
+    def list_directory(self, node):
+        assert node == 1000
+        return [{'node': slot, 'flags': 29, 'size': len(self.pcm[slot]), 'name': f'{slot:03}.pcm', 'kind': 'file'}
+                for slot in sorted(self.pcm)]
 
     def metadata(self, slot):
         import zlib
@@ -297,7 +305,7 @@ def test_backup_stays_valid_while_the_device_only_loses_content(tmp_path):
     result = registry.verify(path, device)
     assert result['status'] == 'current'
     # Our own delete removed the only slot: the backup still holds it - a superset.
-    device.slot_exists.side_effect = lambda slot: False
+    device.list_directory = listing(set())
     live = registry.require_current(result['backup_id'], device)
     assert live['slots'] == set()
     assert registry.verify(path, device)['status'] == 'superset'
@@ -309,7 +317,7 @@ def test_backup_stays_valid_while_the_device_only_loses_content(tmp_path):
     device.project_tar.return_value = bytes(cleared)
     assert registry.verify(path, device)['status'] in ('superset', 'current')
     # ...but a slot the device has and the backup lacks is content a restore would lose.
-    device.slot_exists.side_effect = lambda slot: slot == 17
+    device.list_directory = listing({17})
     assert registry.verify(path, device)['status'] == 'stale'
     with pytest.raises(BackupStale):
         registry.require_current(result['backup_id'], device)
