@@ -8,7 +8,6 @@ import tarfile
 
 from ..device import DeviceError
 from ..protocol.projects import stored_pads
-from .backup import snapshot
 from .errors import InvalidDestination, VerificationFailed
 from .preflight import prepare, read_sample, validate_destination
 
@@ -88,24 +87,12 @@ class Installer:
         entries = [entry | {'status': 'pending'} for entry in impact]
         record = self.journal.create(device_id(live), backup_id, entries)
         self.backups.invalidate()
-        for index, (item, entry) in enumerate(zip(plan, entries)):
+        for item, entry in zip(plan, entries):
             sample = item['sample']
             try:
-                # State can change during a kit. Re-read the destination and memory.
-                fresh = snapshot(device)
-                if any(fresh[k] != live[k] for k in ('sku', 'os_version', 'serial', 'slots', 'pads')):
-                    raise VerificationFailed('Device state changed after preflight',
-                                             next_step='Inspect the device and verify a fresh backup.')
-                current = fresh['pads'][project, group, item['pad']]
-                if current != (item['prior_slot'], item['prior_length']):
-                    raise VerificationFailed('Destination changed after preflight', observed=current,
-                                             next_step='Inspect pads and create a fresh backup.')
-                device.begin_read()
-                if device.slot_exists(item['slot']):
-                    raise VerificationFailed('Reserved slot became occupied', observed=item['slot'],
-                                             next_step='Inspect library and create a fresh backup.')
-                remaining = [(p['pad'], p['sample']) for p in plan[index:]]
-                prepare(remaining, project, group, live, device.sample_root().free_space_in_bytes)
+                # The owner is the only writer while a kit installs, so the preflight read above is
+                # the state; per pad, only what our own writes could get wrong is checked: the
+                # upload's CRC and frame count, and the pad record after assignment.
                 entry['status'] = 'upload_attempted'
                 self.journal.save(record)
                 device.upload_sample(item['slot'], sample.name, sample.pcm)
@@ -116,12 +103,6 @@ class Installer:
                     raise VerificationFailed('Uploaded sample CRC or frame count differs',
                                              observed=meta, expected={'crc': sample.crc, 'sample.end': sample.frames},
                                              next_step='Inspect the orphaned slot; no pad was assigned.')
-                after_upload = snapshot(device)
-                expected_slots = live['slots'] | {item['slot']}
-                if (after_upload['slots'] != expected_slots or after_upload['pads'] != live['pads']
-                        or any(after_upload[k] != live[k] for k in ('sku', 'os_version', 'serial'))):
-                    raise VerificationFailed('Device changed during upload; sample left unassigned',
-                                             next_step='Inspect the orphaned slot and verify a fresh backup.')
                 entry['status'] = 'assignment_attempted'
                 self.journal.save(record)
                 device.assign_pad(item['node'], item['slot'])

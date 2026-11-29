@@ -180,7 +180,11 @@ the device has no transactions. Behaviour: preflight *all* entries first, so a
 bad file or a destructive pad fails before anything is written; then apply
 sequentially, stopping at the first failure; return exactly which entries
 landed, which did not, and one journal id covering the landed set so
-`undo_last_install` reverts the partial result.
+`undo_last_install` reverts the partial result. The owner is the only writer
+while a kit installs, so the preflight read is the state for the whole kit:
+per pad only steps 7 and 8 run (CRC read-back, pad read-back). Re-reading all
+999 slots and nine projects around every pad cost ~90 s a pad and was
+dropped on 2026-11-29.
 
 ### `undo_last_install()` / `restore_procedure()`
 As under Restore.

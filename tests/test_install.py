@@ -203,28 +203,22 @@ def test_journal_failure_prevents_writes(setup, monkeypatch):
     assert d.writes == []
 
 
-def test_memory_and_state_rechecked_before_writes(setup, monkeypatch):
+def test_kit_reads_the_whole_device_once(setup, monkeypatch):
+    """The owner is the only writer during a kit: one full read at preflight, then per pad only
+    the upload's CRC and that pad's own record - never a library listing and nine-project re-read per pad."""
     d, installer, mapping = setup
-    original = installer.journal.create
-    def mutate(*args):
-        result = original(*args)
-        d.pads[9, 'D', 12] = (1, 0)
-        return result
-    monkeypatch.setattr(installer.journal, 'create', mutate)
+    mapping += [{'pad': n, 'path': mapping[0]['path']} for n in (2, 3)]
+    calls = {'slot_exists': 0, 'list_directory': 0, 'project_tar': 0}
+    for name in calls:
+        original = getattr(d, name)
+        def counted(*args, _original=original, _name=name):
+            calls[_name] += 1
+            return _original(*args)
+        monkeypatch.setattr(d, name, counted)
     result = installer.install(mapping, 1, 'A', 'backup', d)
-    assert result['status'] == 'partial' and d.writes == []
-
-
-def test_change_during_upload_stops_assignment(setup, monkeypatch):
-    d, installer, mapping = setup
-    original = d.upload_sample
-    def mutate(*args):
-        original(*args)
-        d.pads[1, 'A', 1] = (16, 30)
-    monkeypatch.setattr(d, 'upload_sample', mutate)
-    result = installer.install(mapping, 1, 'A', 'backup', d)
-    assert result['entries'][0]['status'] == 'upload_attempted'
-    assert d.writes == [('upload', 1)]
+    assert [e['status'] for e in result['entries']] == ['installed'] * 3
+    assert calls['list_directory'] == 1 and calls['slot_exists'] == 0   # one sounds-root listing, no probes
+    assert calls['project_tar'] == 9 + 3          # the snapshot's nine projects, then one read-back per pad
 
 
 def test_expired_confirmation_reissues_without_writing(setup):
