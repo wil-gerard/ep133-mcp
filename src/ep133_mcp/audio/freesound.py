@@ -20,7 +20,7 @@ Freesound's own relevance order stands, voiced candidates first for pitched
 pads. A sound is used once per kit.
 
 Slices: leading silence trimmed to TRIM_LEAD_DB under the peak, tail trimmed at
-TRIM_TAIL_DB, at most kit.MAX_SLICE_S, then kit.write_slice (peak-normalised,
+TRIM_TAIL_DB, at most kit.MAX_SLICE_S, then kit.write_slice (levelled by loudness, peak-capped,
 faded, 46875 Hz mono 16-bit, read back with the preflight's reader). Beside
 each WAV: a sidecar JSON with source URL, author, license, its obligations and
 the attribution text; ATTRIBUTION.txt lists every credit the kit owes.
@@ -401,7 +401,7 @@ def freesound_kit(want=None, vibe: str = "", queries=None, licenses=None, clip: 
             "url": sound["url"], "license": sound["license_name"], "license_url": license_url,
             "license_policy_key": sound["license_key"], "obligations": obligations, "attribution": attribution,
             "preview_url": sound["previews"][PREVIEW], "processed_from": "HQ Ogg preview (lossy), trimmed, "
-            f"peak-normalised, {DEVICE_RATE} Hz mono 16-bit", "source_s": written["source_s"],
+            f"levelled by loudness (peak-capped), {DEVICE_RATE} Hz mono 16-bit", "source_s": written["source_s"],
             "query": pad_query[pad], "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         sidecar_path = folder / f"{stem}.json"

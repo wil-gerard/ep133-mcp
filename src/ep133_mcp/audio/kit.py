@@ -20,7 +20,7 @@ into the bass stem does not become a note. Distinct MIDI notes are ranked by
 their total support and the strongest onset of each is the exemplar.
 
 Every slice: trimmed to its backtracked start, ended at the next onset on the
-same stem or MAX_SLICE_S, peak-normalised, 5 ms fade-out, resampled to
+same stem or MAX_SLICE_S, levelled to TARGET_RMS_DB with the peak capped at PEAK, 5 ms fade-out, resampled to
 46875 Hz mono 16-bit with soxr through librosa, written as
 kit/<pad>_<class>.wav plus kit.json. Each written file is then read back with
 the install preflight's own reader, so the bytes reported here are exactly the
@@ -58,6 +58,8 @@ LOW_BAND_HZ = 150.0
 PERC_MIN_DISTANCE = 1.5       # z-scored feature distance before a cluster member counts as a different sound
 MIN_VOICED_PROBABILITY = 0.3  # pyin's best frame must be at least this sure before an onset yields a note
 PEAK = 0.9
+TARGET_RMS_DB = -16.0      # slice loudness over its first LOUDNESS_WINDOW_S, capped by PEAK
+LOUDNESS_WINDOW_S = 0.3
 PITCH_RANGES = {"bass": ("C1", "C4"), "melodic": ("C2", "C7")}
 STEM_FOR = {"kick": "drums", "snare": "drums", "hat": "drums", "perc": "drums", "bass": "bass", "melodic": "other"}
 KMEANS_RESTARTS = 5
@@ -234,6 +236,25 @@ def pick_notes(notes: list[dict], strength: list[float], count: int) -> list[dic
 
 # --- slicing --------------------------------------------------------------------------
 
+def level_gain(audio) -> float:
+    """Gain that brings the slice's first LOUDNESS_WINDOW_S to TARGET_RMS_DB, never past PEAK.
+
+    Scaling every slice to the same peak made sustained sounds (a bass note, a synth stab) play
+    ~10 dB above the drums: a drum hit is a spike over a quiet body, a held note sits near its
+    peak throughout. Measured on the 2026-11-29 Freesound kit: kick -14.5 dB RMS, bass -5.8 dB,
+    both at the same peak. Short hits still end up at PEAK (the cap binds first); held notes
+    come down to drum level."""
+    import numpy as np
+
+    peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
+    if peak <= 0:
+        return 1.0
+    window = audio[:int(DEVICE_RATE * LOUDNESS_WINDOW_S)]
+    rms = float(np.sqrt(np.mean(np.square(window, dtype=np.float64))))
+    by_loudness = 10 ** (TARGET_RMS_DB / 20) / rms if rms > 0 else math.inf
+    return min(PEAK / peak, by_loudness)
+
+
 def cut_slice(y, sr: int, start: float, end: float):
     import librosa
     import numpy as np
@@ -245,8 +266,7 @@ def cut_slice(y, sr: int, start: float, end: float):
         raise InvalidReference("Onset lies past the end of the stem", observed=start,
                                next_step="Re-run analyze_reference with force=True.")
     resampled = librosa.resample(segment, orig_sr=sr, target_sr=DEVICE_RATE, res_type="soxr_hq")
-    peak = float(np.max(np.abs(resampled)))
-    gain = PEAK / peak if peak > 0 else 1.0
+    gain = level_gain(resampled)
     resampled = resampled * gain
     fade = min(len(resampled), int(DEVICE_RATE * FADE_S))
     if fade:

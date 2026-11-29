@@ -69,7 +69,12 @@ def test_slice_shape(extracted):
     for s in record['slices']:
         audio, sr = sf.read(s['path'], dtype='float32')
         assert sr == kit.DEVICE_RATE and audio.ndim == 1
-        assert abs(float(np.max(np.abs(audio))) - kit.PEAK) < 0.02
+        peak = float(np.max(np.abs(audio)))
+        window = audio[:int(kit.DEVICE_RATE * kit.LOUDNESS_WINDOW_S)]
+        rms_db = 20 * np.log10(np.sqrt(np.mean(np.square(window))))
+        # Either the peak cap or the loudness target binds, and neither is exceeded.
+        assert peak <= kit.PEAK + 0.01 and rms_db <= kit.TARGET_RMS_DB + 0.5
+        assert abs(peak - kit.PEAK) < 0.02 or abs(rms_db - kit.TARGET_RMS_DB) < 0.5
         fade = int(kit.DEVICE_RATE * kit.FADE_S)
         assert abs(audio[-1]) < 1e-3 and np.max(np.abs(audio[-fade:])) <= kit.PEAK
         assert Path(s['path']).name == f"{s['pad']:02d}_{s['class']}.wav"
