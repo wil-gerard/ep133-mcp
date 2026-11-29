@@ -131,6 +131,10 @@ class Playback:
             with self._mutex:
                 self._report.update(status='failed', error=type(e).__name__, message=str(e))
 
+    def running(self) -> bool:
+        with self._mutex:
+            return self._thread is not None and self._thread.is_alive()
+
     def stop(self):
         with self._mutex:
             self._cancel.set()

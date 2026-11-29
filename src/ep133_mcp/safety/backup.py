@@ -160,10 +160,15 @@ def covers_device(diff: list[dict]) -> bool:
 
 
 class BackupRegistry:
-    def __init__(self, max_age_seconds: float = 86400):
+    """The write gate. With required=False (the owner's choice, EP133_REQUIRE_BACKUP=0) a write
+    needs no verified backup: require_current returns the live device state for any backup_id,
+    and every write still preflights, confirms and journals its own undo."""
+
+    def __init__(self, max_age_seconds: float = 86400, required: bool = True):
         if not math.isfinite(max_age_seconds) or max_age_seconds <= 0:
             raise ValueError('backup age must be positive')
         self.max_age_seconds = max_age_seconds
+        self.required = required
         self._verified = {}
 
     def verify(self, path, device):
@@ -183,6 +188,8 @@ class BackupRegistry:
                 'scope': 'SKU/OS, library occupancy and stored pad slot/length; not audio content'}
 
     def require_current(self, backup_id, device):
+        if not self.required:
+            return snapshot(device)
         entry = self._verified.get(backup_id)
         if entry is None:
             raise BackupStale('Backup is not verified in this session', observed=backup_id,

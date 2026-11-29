@@ -338,3 +338,12 @@ def test_incremental_backup_refreshes_metadata_when_pcm_is_unchanged(tmp_path):
     _, _, sounds = read_pak(second.read_bytes())
     assert list(sounds) == ['/sounds/003 renamed.wav']
     assert parse_sound('renamed', sounds['/sounds/003 renamed.wav'])['fields']['sound.pan'] == 4
+
+
+def test_gate_off_returns_live_state_for_any_backup_id():
+    device = fake_device()
+    registry = BackupRegistry(required=False)
+    live = registry.require_current('none', device)
+    assert live['slots'] == {16} and live['serial'] == 'test'
+    assert registry.path_of('none') is None
+    assert device.list_directory.call_count == 1

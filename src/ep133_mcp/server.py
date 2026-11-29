@@ -15,6 +15,7 @@ from pathlib import Path
 import sys
 import tarfile
 import threading
+import time
 import zipfile
 import wave
 from typing import Any
@@ -64,7 +65,9 @@ server = MCPServer(
     version=__version__,
     instructions=(
         "Installs samples onto a Teenage Engineering EP-133 K.O. II. "
-        "Read-only tools never modify the device. Writes require a verified current backup. "
+        "Read-only tools never modify the device. Writes require a verified current backup, unless "
+        "server_status reports backup_required false: then pass backup_id 'none' and do not create "
+        "or verify a backup unless the owner asks. "
         "Show needs_confirmation impact to the owner and obtain approval before echoing its token. "
         "Kit installs are sequential and may partially succeed."
     ),
@@ -73,7 +76,11 @@ server = MCPServer(
 _session: DeviceSession | None = None
 _session_lock = threading.Lock()
 _operation_lock = threading.RLock()
-_backups = BackupRegistry(float(os.environ.get("EP133_BACKUP_MAX_AGE_SECONDS", "86400")))
+# EP133_REQUIRE_BACKUP=0 is the owner's choice to write without a verified backup; every write
+# still preflights, asks for confirmation when it overwrites, and journals its own undo.
+_BACKUP_REQUIRED = os.environ.get("EP133_REQUIRE_BACKUP", "1").strip() != "0"
+_backups = BackupRegistry(float(os.environ.get("EP133_BACKUP_MAX_AGE_SECONDS", "86400")),
+                          required=_BACKUP_REQUIRED)
 _journal = Journal(os.environ.get(
     "EP133_JOURNAL_DIR", str(Path.home() / ".local/state/ep133-mcp/journal")))
 _installer = Installer(_backups, _journal)
@@ -88,13 +95,55 @@ _playback = Playback()
 atexit.register(_playback.stop)
 
 
+# The device is released after this many idle seconds so Sample Tool, a script or another
+# session can open it between calls; the next tool call reopens it (milliseconds). 0 keeps it open.
+_IDLE_RELEASE_S = float(os.environ.get("EP133_IDLE_RELEASE_SECONDS", "5"))
+_last_use = 0.0
+_release_timer: threading.Timer | None = None
+
+
 def _device() -> DeviceSession:
-    """The process-wide session, opened on first use. One owner per port."""
-    global _session
+    """The process-wide session, opened on first use and released when idle. One owner per port."""
+    global _session, _last_use
     with _session_lock:
         if _session is None:
             _session = DeviceSession().open()
+        _last_use = time.monotonic()
+        _arm_release()
         return _session
+
+
+def _arm_release() -> None:
+    """(Re)start the idle timer. Caller holds _session_lock."""
+    global _release_timer
+    if _IDLE_RELEASE_S <= 0:
+        return
+    if _release_timer is not None:
+        _release_timer.cancel()
+    _release_timer = threading.Timer(_IDLE_RELEASE_S, _release_if_idle)
+    _release_timer.daemon = True
+    _release_timer.start()
+
+
+def _release_if_idle() -> None:
+    """Close the session unless an operation or an audition is using it; then try again later."""
+    global _session
+    busy = _playback.running() or not _operation_lock.acquire(blocking=False)
+    if busy:
+        with _session_lock:
+            if _session is not None:
+                _arm_release()
+        return
+    try:
+        with _session_lock:
+            if _session is not None and time.monotonic() - _last_use >= _IDLE_RELEASE_S * 0.99:
+                _session.close()
+                _session = None
+                log.info("released the EP-133 after %.0f s idle", _IDLE_RELEASE_S)
+            elif _session is not None:
+                _arm_release()
+    finally:
+        _operation_lock.release()
 
 
 def _error(e: DeviceError) -> dict[str, Any]:
@@ -1008,9 +1057,11 @@ def server_status() -> dict[str, Any]:
         "device_output_visible": any("EP-133" in n for n in outs),
         "device_input_visible": any("EP-133" in n for n in ins),
         "session_open": _session is not None,
+        "idle_release_seconds": _IDLE_RELEASE_S,
         "write_tools_available": True,
         "audio": audio_deps.probe(),
         "freesound": _freesound.status(),
+        "backup_required": _BACKUP_REQUIRED,
     }
 
 

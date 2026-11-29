@@ -254,6 +254,16 @@ def test_undo_without_the_backup_file(imp):
     assert len(d.written) == 1
 
 
+def test_import_without_a_backup_undoes_from_its_preimage(imp):
+    d, importer, tmp_path = imp
+    importer.backups.path_of.return_value = None          # EP133_REQUIRE_BACKUP=0: no backup file
+    before = d.tars[7]
+    _, out = approve(importer, d, blank_ppak(tmp_path), 7)
+    assert out["status"] == "imported" and out["backup_path"] is None and d.tars[7] != before
+    undone = importer.undo(d)
+    assert undone["status"] == "undone" and d.tars[7] == before
+
+
 def test_nothing_to_undo(imp):
     d, importer, _ = imp
     assert importer.undo(d) == {"status": "nothing_to_undo"}

@@ -332,8 +332,14 @@ class Importer:
         if record is None:
             return self._result(records[0])
         entry = record["entries"][0]
-        backup = Path(entry["backup_path"])
-        if not backup.is_file():
+        # An import made without a backup (EP133_REQUIRE_BACKUP=0) undoes from its own preimage.
+        backup = Path(entry["backup_path"]) if entry.get("backup_path") else None
+        if backup is None and not entry.get("prior_path"):
+            entry["undo_failure"] = "no backup and no preimage were recorded for this import"
+            record["status"] = "undo_partial"
+            self.journal.save(record)
+            return self._result(record)
+        if backup is not None and not backup.is_file():
             entry["undo_failure"] = f"backup {backup} is no longer readable"
             record["status"] = "undo_partial"
             self.journal.save(record)
@@ -350,10 +356,12 @@ class Importer:
             return self._result(record)
         if current_hash != entry.get("read_back_sha256", entry["tar_sha256"]):
             raise VerificationFailed("Project changed since import; undo refused", next_step="Inspect current state and use an explicit selective restore.")
-        raw = backup.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != record["backup_id"]:
-            raise VerificationFailed("Undo backup content changed", next_step="Recover the original verified backup.")
-        _, projects, _ = read_pak(raw)
+        projects = None
+        if backup is not None:
+            raw = backup.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != record["backup_id"]:
+                raise VerificationFailed("Undo backup content changed", next_step="Recover the original verified backup.")
+            _, projects, _ = read_pak(raw)
         prior = Path(entry["prior_path"]).read_bytes() if entry.get("prior_path") else projects[entry["project"]]
         if hashlib.sha256(prior).hexdigest() != entry["prior_sha256"]:
             raise VerificationFailed("Project preimage does not match journal", next_step="Recover the original preimage before undoing.")
