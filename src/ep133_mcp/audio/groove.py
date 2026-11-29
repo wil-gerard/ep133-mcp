@@ -308,7 +308,11 @@ def transcribe_groove(clip: str | Path, kit: str | Path | None = None, bars: int
         # "classify" reads each pad's exemplar out of THIS clip at a time stored relative to the
         # kit's own clip, so a foreign kit collapses every onset onto whichever exemplar still
         # lands inside the audio. "bands" only needs the class -> pad numbers.
-        outside = [p["class"] for p in pads if not 0.0 <= p["source_s"][0] < float(analysis["duration_s"])]
+        if kit_record.get("source") == "freesound":
+            raise InvalidReference("A Freesound kit has no exemplars in this clip", observed=kit_record["kit"],
+                                   expected="detector 'bands' for a kit from freesound_kit",
+                                   next_step="Pass detector='bands'.")
+        outside =[p["class"] for p in pads if not 0.0 <= p["source_s"][0] < float(analysis["duration_s"])]
         if outside:
             raise InvalidReference("Kit was extracted from a different clip", observed=outside,
                                    expected=f"exemplar times inside 0..{float(analysis['duration_s']):.2f}s",

@@ -23,11 +23,13 @@ from mcp.server.mcpserver import MCPServer
 
 from . import __version__
 from .audio import deps as audio_deps
+from .audio import freesound as _freesound
 from .audio.analysis import analyze_reference as _analyze_reference
 from .audio.groove import transcribe_groove as _transcribe_groove
 from .audio.kit import extract_kit as _extract_kit
 from .audio.reference import MAX_CLIP_SECONDS, fetch_reference as _fetch_reference
 from .device import DeviceError, DeviceSession, DeviceUnavailable
+from .env import load_env
 from .protocol import decode as _decode
 from .protocol import diffmap as _diffmap
 from .protocol import generate as _generate
@@ -53,6 +55,9 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 log = logging.getLogger("ep133_mcp")
+_env_loaded = load_env()
+if _env_loaded:
+    log.info("loaded %s from .env", ", ".join(sorted(_env_loaded)))
 
 server = MCPServer(
     name="ep133-mcp",
@@ -597,6 +602,39 @@ def transcribe_groove(clip: str, kit: str | None = None, bars: int | None = None
 
 
 @server.tool(
+    name="freesound_kit",
+    description=(
+        "Build a kit of up to 12 one-shots from Freesound instead of slicing the song: one "
+        "search per pad class (vibe words prefix the default query, e.g. 'dusty lofi'; queries "
+        "overrides by class or pad number, e.g. {\"kick\": \"808 kick\", \"4\": \"rimshot\"}). "
+        "licenses is the policy, default ['cc0']; add 'by' (credit required) or 'by-nc' "
+        "(credit, no commercial use) only when the owner allows it. Every result is screened "
+        "by its license before download; unrecognised licenses (Sampling+, missing) are never "
+        "downloaded and are listed under rejected. With clip (a clip already run through "
+        "extract_kit) or kit (its kit.json), each pad takes the candidate nearest the song's own "
+        "slice of that class - by sound for drums, by pitch for bass/melodic; without one, "
+        "Freesound's relevance order. Downloads the HQ Ogg preview (lossy; originals need "
+        "OAuth2), trims silence, caps at 1 s, writes 46875 Hz mono 16-bit WAVs with a sidecar "
+        "JSON per sample (URL, author, license, obligations, attribution) and ATTRIBUTION.txt "
+        "when any sound needs credit. Writes kit.json in extract_kit's shape (to kit-freesound/ "
+        "beside the clip, or out): install_mapping feeds install_kit, required_pcm_bytes is "
+        "what its preflight counts, and transcribe_groove takes it as kit= with detector='bands'. "
+        "Labels come from search text and are probable; audition before installing. Needs "
+        "FREESOUND_API_KEY (server_status shows whether it is set) and the audio extra. "
+        "No device I/O."
+    ),
+)
+def freesound_kit(want: list[str] | None = None, vibe: str = "", queries: dict[str, str] | None = None,
+                  licenses: list[str] | None = None, clip: str | None = None, kit: str | None = None,
+                  out: str | None = None, candidates: int = _freesound.DEFAULT_CANDIDATES) -> dict[str, Any]:
+    try:
+        return _freesound.freesound_kit(want, vibe, queries, licenses, clip, kit, out, candidates)
+    except DeviceError as e:
+        log.warning("freesound_kit failed: %s", e)
+        return _error(e)
+
+
+@server.tool(
     name="generate_ppak",
     description=(
         "Write a .ppak that patches an existing project for import with Sample Tool. The "
@@ -972,6 +1010,7 @@ def server_status() -> dict[str, Any]:
         "session_open": _session is not None,
         "write_tools_available": True,
         "audio": audio_deps.probe(),
+        "freesound": _freesound.status(),
     }
 
 
