@@ -98,12 +98,18 @@ The reference-song pipeline (`fetch_reference`, `analyze_reference`,
 ```sh
 uv sync --extra dev --extra audio
 brew install ffmpeg
+uv tool install 'audio-separator[cpu]' --with audioread   # optional: clean kick, snare and hat
 ```
 
 `server_status` reports whether the extra, `ffmpeg` and `yt-dlp` are present;
 without them the tools return `AudioToolsUnavailable` with the install command.
 The first `analyze_reference` downloads the demucs weights (HuggingFace cache)
 and the Beat This! checkpoint (torch hub cache) once; tests never do.
+With `audio-separator` installed, `extract_kit` splits the drums stem with DrumSep
+and cuts each pad from its own drum; the first run downloads a 438 MB model to
+`~/.cache/ep133-mcp/models`. Without it, `drum_split` in the result says so and
+hits are clustered from the whole stem. The model's license is unconfirmed; check
+it before distributing anything built on it.
 Spotify links resolve through Spotify's public oEmbed title (plus the track
 page's artist when readable) to a YouTube search; the chosen video is reported
 so you can pass a YouTube URL instead. Clips are cached under

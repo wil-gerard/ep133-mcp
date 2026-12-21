@@ -19,12 +19,14 @@ PYTHON_MODULES = ("numpy", "soundfile", "librosa", "yt_dlp", "demucs", "beat_thi
 
 
 def which(name: str) -> str | None:
-    """PATH lookup that also sees console scripts in this interpreter's venv."""
+    """PATH lookup that also sees console scripts in this interpreter's venv and uv's tool folder."""
     found = shutil.which(name)
     if found:
         return found
-    candidate = Path(sys.executable).parent / name
-    return str(candidate) if candidate.is_file() else None
+    for folder in (Path(sys.executable).parent, Path.home() / ".local/bin"):
+        if (folder / name).is_file():
+            return str(folder / name)
+    return None
 
 
 def probe() -> dict:

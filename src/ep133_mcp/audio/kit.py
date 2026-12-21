@@ -1,6 +1,11 @@
 """extract_kit: cut up to 12 one-shots from an analyzed clip's stems.
 
-Drums: every onset on the drums stem gets three features over its first
+Drums, when demucs separated the clip: DrumSep splits the drums stem into parts
+(drums.py) and each pad is a typical hit of its own part, cut from its attack.
+`perc` slots take an audible toms, ride or crash hit first, then a hit of any part
+that sounds different from the one already picked.
+
+Drums otherwise (`drum_split.reason` says why): every onset on the drums stem gets three features over its first
 FEATURE_WINDOW_S (spectral centroid, spectral flatness, low-band energy
 ratio), z-scored and clustered with k-means (k=3). Clusters are named by
 centroid order: lowest = kick, middle = snare, highest = hat. The exemplar per
@@ -38,8 +43,9 @@ from pathlib import Path
 from typing import Any
 
 from ..safety.preflight import RATE as DEVICE_RATE, read_sample
-from .analysis import analyze_reference
-from .errors import InvalidReference
+from .analysis import analyze_reference, detect_onsets
+from .drums import split_drums
+from .errors import AudioError, InvalidReference
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +61,12 @@ FEATURE_WINDOW_S = 0.05
 PITCH_WINDOW_S = 0.5          # pyin sees this much of a note, cut at the next onset but never under PITCH_MIN_S
 PITCH_MIN_S = 0.2
 LOW_BAND_HZ = 150.0
+PART_MIN_PEAK_DB = -20.0      # a DrumSep part quieter than this against the drums stem is usually leakage,
+QUIET_PART_MIN_PEAK_DB = -30.0  # but a kick, snare or hat may be this quiet when it repeats: hats sat at -24 dB
+QUIET_PART_MIN_HITS = 3         # on one real song, while leakage at -21 dB on another gave a single hit
+HIT_MIN_PEAK = 0.25           # hits below this fraction of their part's loudest are ghosts or leakage
+ATTACK_LEVEL = 0.1            # a hit starts where it first reaches this fraction of its own peak
+PRE_ROLL_S = 0.002
 PERC_MIN_DISTANCE = 1.5       # z-scored feature distance before a cluster member counts as a different sound
 MIN_VOICED_PROBABILITY = 0.3  # pyin's best frame must be at least this sure before an onset yields a note
 PEAK = 0.9
@@ -190,6 +202,66 @@ def perc_candidates(features, clusters: dict[str, list[int]], exemplars: dict[st
     return out
 
 
+def part_hits(y, sr: int, duration: float) -> dict | None:
+    """One DrumSep part's hits in the shape of a stem, each starting at its attack. None without hits."""
+    import numpy as np
+
+    found = detect_onsets(y / max(float(np.max(np.abs(y))), 1e-9), sr)   # a quiet part is not a silent one
+    ends = found["starts_s"][1:] + [duration]
+    hits = []
+    for onset, strength, begin, end in zip(found["onsets_s"], found["strength"], found["starts_s"], ends):
+        level = np.abs(y[int(begin * sr):int(end * sr)])
+        peak = float(level.max()) if len(level) else 0.0
+        if peak > 0:
+            attack = begin + int(np.argmax(level >= ATTACK_LEVEL * peak)) / sr
+            hits.append((onset, strength, max(0.0, attack - PRE_ROLL_S), end, peak))
+    if not hits:
+        return None
+    loudest = max(hit[4] for hit in hits)
+    hits = [hit for hit in hits if hit[4] >= HIT_MIN_PEAK * loudest]
+    return {"audio": y, "sr": sr, "onsets_s": [h[0] for h in hits], "strength": [h[1] for h in hits],
+            "starts_s": [h[2] for h in hits], "gaps": np.asarray([h[3] - h[2] for h in hits])}
+
+
+def choose_from_parts(drums: dict, duration: float) -> tuple[dict[str, dict], dict[str, list], dict[str, dict]]:
+    """(stems by part, chosen (part, index, extra) by class, hit summary) from DrumSep's parts."""
+    import numpy as np
+    import soundfile as sf
+
+    loudest = float(np.max(np.abs(drums["audio"])))
+    stems: dict[str, dict] = {}
+    for name, path in split_drums(drums["path"]).items():
+        audio, sr = sf.read(str(path), dtype="float32")
+        peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
+        clear = peak >= loudest * 10 ** (PART_MIN_PEAK_DB / 20)
+        if not clear and (name not in DRUM_CLASSES or peak < loudest * 10 ** (QUIET_PART_MIN_PEAK_DB / 20)):
+            continue
+        hits = part_hits(np.ascontiguousarray(audio), int(sr), duration)
+        if hits and (clear or len(hits["starts_s"]) >= QUIET_PART_MIN_HITS):
+            stems[name] = hits
+    chosen: dict[str, list] = {name: [] for name in (*DRUM_CLASSES, "perc")}
+    if not stems:
+        return stems, chosen, {}
+    features, clusters, exemplars, where = [], {}, {}, []
+    for name, stem in stems.items():
+        rows = drum_features(stem["audio"], stem["sr"], stem["starts_s"])
+        best = pick_exemplar(list(range(len(rows))), stem["strength"], stem["gaps"], rows)
+        clusters[name] = list(range(len(where), len(where) + len(rows)))
+        exemplars[name] = clusters[name][best]
+        where += [(name, i) for i in range(len(rows))]
+        features.append(rows)
+        chosen[name if name in DRUM_CLASSES else "perc"].append((name, best, {"cluster": name, "part": name}))
+    features = np.concatenate(features)
+    for distance, i, name in perc_candidates(features, clusters, exemplars):
+        chosen["perc"].append((*where[i], {"cluster": name, "part": name, "distance_from_exemplar": round(distance, 2)}))
+    return stems, chosen, _cluster_summary(features, clusters)
+
+
+def _cluster_summary(features, clusters: dict[str, list[int]]) -> dict[str, dict]:
+    return {name: {"onsets": len(members), "centroid_hz": round(float(features[members, 0].mean()), 1)}
+            for name, members in clusters.items()}
+
+
 # --- pitched onsets ------------------------------------------------------------------
 
 def pitched_onsets(y, sr: int, starts: list[float], gaps, note_range: tuple[str, str]) -> list[dict]:
@@ -301,20 +373,33 @@ def extract_kit(clip: str | Path, want=None, separation: str = "auto", beat_trac
             stems[name] = {"audio": np.ascontiguousarray(audio), "sr": int(sr), **record,
                            "gaps": _gaps(record["starts_s"], duration)}
 
-    # Drums: features, clusters, exemplars, perc variants.
-    chosen: dict[str, list[tuple[int, dict]]] = {name: [] for name in CLASSES}
-    clusters: dict[str, list[int]] = {}
-    exemplars: dict[str, int] = {}
-    features = None
+    # Drums: each class from its own DrumSep part, or clusters of the whole stem.
+    chosen: dict[str, list[tuple[str, int, dict]]] = {name: [] for name in CLASSES}
+    summary: dict[str, dict] = {}
+    split = {"method": "clusters", "reason": "no hits on the drums stem"}
     drums = stems.get("drums")
-    if drums:
+    if drums and analysis["separation"]["method"] != "demucs":
+        split["reason"] = "needs demucs separation"
+    elif drums:
+        try:
+            parts, picks, summary = choose_from_parts(drums, duration)
+            if parts:
+                stems.update(parts)
+                chosen.update(picks)
+                split = {"method": "drumsep"}
+        except AudioError as e:
+            log.warning("DrumSep unavailable (%s); clustering the drums stem", e)
+            split["reason"] = f"{e}. {e.detail['next_step']}"
+    if drums and split["method"] == "clusters":
         features = drum_features(drums["audio"], drums["sr"], drums["starts_s"])
         clusters = cluster_drums(features)
+        exemplars: dict[str, int] = {}
         for name, members in clusters.items():
             exemplars[name] = pick_exemplar(members, drums["strength"], drums["gaps"], features)
-            chosen[name].append((exemplars[name], {"cluster": name}))
+            chosen[name].append(("drums", exemplars[name], {"cluster": name}))
         for distance, i, name in perc_candidates(features, clusters, exemplars):
-            chosen["perc"].append((i, {"cluster": name, "distance_from_exemplar": round(distance, 2)}))
+            chosen["perc"].append(("drums", i, {"cluster": name, "distance_from_exemplar": round(distance, 2)}))
+        summary = _cluster_summary(features, clusters)
 
     # Pitched stems.
     for cls in ("bass", "melodic"):
@@ -323,8 +408,8 @@ def extract_kit(clip: str | Path, want=None, separation: str = "auto", beat_trac
             continue
         notes = pitched_onsets(stem["audio"], stem["sr"], stem["starts_s"], stem["gaps"], PITCH_RANGES[cls])
         for note in pick_notes(notes, stem["strength"], want.count(cls)):
-            chosen[cls].append((note["index"], {"note": note["midi"], "pitch_confidence": note["confidence"],
-                                                "support": note["support"]}))
+            chosen[cls].append((STEM_FOR[cls], note["index"], {"note": note["midi"], "pitch_confidence": note["confidence"],
+                                                                "support": note["support"]}))
 
     folder, kit_file = kit_paths(clip)
     folder.mkdir(parents=True, exist_ok=True)
@@ -338,11 +423,12 @@ def extract_kit(clip: str | Path, want=None, separation: str = "auto", beat_trac
             reason = ("no onsets on the drums stem" if cls in DRUM_CLASSES + ("perc",) and not drums
                       else "no distinct variant within the drum clusters" if cls == "perc"
                       else f"no confident {cls} note" if cls in PITCH_RANGES
+                      else f"no {cls} in the separated drums" if split["method"] == "drumsep"
                       else f"fewer than {len(DRUM_CLASSES)} drum clusters")
             unfilled.append({"pad": pad, "class": cls, "reason": reason})
             continue
-        index, extra = queues[cls].pop(0)
-        stem = stems[STEM_FOR[cls]]
+        source, index, extra = queues[cls].pop(0)
+        stem = stems[source]
         start = stem["starts_s"][index]
         end = min(start + MAX_SLICE_S, start + float(stem["gaps"][index]), duration)
         written = write_slice(stem["audio"], stem["sr"], start, end, folder / f"{pad:02d}_{cls}.wav")
@@ -356,9 +442,7 @@ def extract_kit(clip: str | Path, want=None, separation: str = "auto", beat_trac
         "want": want, "slices": slices, "unfilled": unfilled,
         "install_mapping": [{"pad": s["pad"], "path": s["path"]} for s in slices],
         "required_pcm_bytes": required, "required_seconds": round(required / (2 * DEVICE_RATE), 3),
-        "drum_clusters": {name: {"onsets": len(members),
-                                 "centroid_hz": round(float(features[members, 0].mean()), 1)}
-                          for name, members in clusters.items()},
+        "drum_clusters": summary, "drum_split": split,
         "separation": analysis["separation"], "bpm": analysis["bpm"]["value"], "key": analysis["key"]["name"],
         "probable": True,
     }
