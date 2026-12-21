@@ -58,3 +58,18 @@ def test_unplugged_wins_over_a_stale_lock(ports):
     with lock_path().open('a') as held:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert Api().connection() == 'unplugged'
+
+
+def test_midi_is_first_asked_on_the_main_thread_before_the_window_runs(ports, monkeypatch):
+    """macOS sends plug and unplug news to the thread that asks first; page calls run on brief ones."""
+    webview = pytest.importorskip('webview')
+    import threading
+
+    import mido
+    from ep133_mcp.app.__main__ import main
+    asked, asked_before_start = [], []
+    monkeypatch.setattr(mido, 'get_input_names', lambda: asked.append(threading.current_thread()) or [])
+    monkeypatch.setattr(webview, 'create_window', lambda *a, **k: None)
+    monkeypatch.setattr(webview, 'start', lambda: asked_before_start.extend(asked))
+    main()
+    assert asked_before_start[:1] == [threading.main_thread()]

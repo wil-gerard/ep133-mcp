@@ -61,7 +61,7 @@ editor, sound picker and patterns (`a2h7vntp`) come last.
 
 ## Checks
 
-582 tests passed on 2026-12-21. The suite is quicker split into parts and run at once.
+583 tests passed on 2026-12-21. The suite is quicker split into parts and run at once.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, not merged or pushed.
