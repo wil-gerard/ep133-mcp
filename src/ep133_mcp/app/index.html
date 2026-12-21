@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EP-133</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#1E222A;--dark:#171A21;--ink:#E6E7EB;--mute:#A2A8B6;--ok:#74C7B2;--accent:#E3BE62}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.35 'Familjen Grotesk',sans-serif;cursor:default}
+nav{width:224px;flex:none;padding:24px 14px 18px;background:var(--dark)}
+h1{margin:0 0 14px 12px;font-size:20px;font-weight:600}
+.right{flex:1;min-width:0;display:flex;flex-direction:column}
+main{flex:1;min-height:0}
+.strip{flex:none;min-height:118px;padding:14px 24px 16px;display:flex;align-items:center;gap:14px;background:var(--dark)}
+.dot{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--mute)}
+.strip b{display:block;font-size:20px;font-weight:600}
+.strip span{color:var(--mute)}
+[data-state=connected] .dot{background:var(--ok);border-color:var(--ok)}
+[data-state=busy] .dot{background:var(--accent);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<nav aria-label="App"><h1>EP-133</h1></nav>
+<div class="right">
+<main></main>
+<section class="strip" aria-label="On the EP-133" role="status"><i class="dot"></i><div><b></b><span></span></div></section>
+</div>
+<script>
+const WORDS = {
+  connected: ['Connected', 'Your EP-133 is ready.'],
+  busy: ['Busy', 'Claude or another tool is using your EP-133.'],
+  unplugged: ['Unplugged', 'Connect your EP-133 by USB and switch it on.'],
+  unknown: ["Can't check", 'Quit and reopen this app to try again.'],
+};
+const strip = document.querySelector('.strip');
+
+function show(state) {
+  if (strip.dataset.state === state) return;
+  strip.dataset.state = state;
+  [strip.querySelector('b').textContent, strip.querySelector('span').textContent] = WORDS[state];
+}
+
+async function watch() {
+  show(await pywebview.api.connection().catch(() => 'unknown'));
+  setTimeout(watch, 1000);
+}
+
+window.addEventListener('pywebviewready', watch);
+</script>
+</body>
+</html>

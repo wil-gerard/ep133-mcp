@@ -36,6 +36,11 @@ PORT_NAME = "EP-133"
 MAX_METADATA_PAGES = 16
 
 
+def lock_path() -> Path:
+    """The file whose lock marks the EP-133 as in use, shared by every process here."""
+    return Path.home() / '.local/state/ep133-mcp/device.lock'
+
+
 class DeviceError(Exception):
     """Base for device-side failures. Carries structured detail for the MCP layer."""
 
@@ -94,9 +99,8 @@ class DeviceSession:
             )
         try:
             import fcntl
-            directory = Path.home() / '.local/state/ep133-mcp'
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            self._ownership = (directory / 'device.lock').open('a')
+            lock_path().parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self._ownership = lock_path().open('a')
             fcntl.flock(self._ownership.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             self._out = mido.open_output(outs[0])
             self._in = mido.open_input(ins[0], callback=self._on_message)

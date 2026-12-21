@@ -18,6 +18,8 @@ ep133-mcp = "ep133_mcp.server:main"
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
 # Reference-song pipeline (fetch/analyze/extract). ffmpeg is a system dependency.
 audio = ["yt-dlp>=2025.1", "librosa>=0.10", "soundfile>=0.12", "numpy>=1.26", "demucs>=4.0", "beat_this>=1.1"]
+# The desktop window (docs/handoff/app-build-handoff.md). macOS only for now.
+app = ["pywebview>=6"]
 
 [build-system]
 requires = ["hatchling"]

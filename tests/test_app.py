@@ -1,0 +1,60 @@
+import fcntl
+from pathlib import Path
+
+import pytest
+
+from ep133_mcp.app.api import Api
+from ep133_mcp.device.session import lock_path
+
+
+@pytest.fixture
+def ports(monkeypatch, tmp_path):
+    """The MIDI port names the app sees, as [outputs, inputs]; both start with the EP-133."""
+    import mido
+    names = [['EP-133'], ['EP-133']]
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(mido, 'get_output_names', lambda: names[0])
+    monkeypatch.setattr(mido, 'get_input_names', lambda: names[1])
+    return names
+
+
+def test_connected_before_any_tool_has_used_the_device(ports):
+    assert not lock_path().exists()
+    assert Api().connection() == 'connected'
+
+
+@pytest.mark.parametrize('outputs, inputs', [([], []), (['EP-133'], []), (['Other'], ['Other'])])
+def test_unplugged_without_both_ports(ports, outputs, inputs):
+    ports[:] = [outputs, inputs]
+    assert Api().connection() == 'unplugged'
+
+
+def test_port_being_removed_has_no_name(ports):
+    ports[:] = [[None], [None]]
+    assert Api().connection() == 'unplugged'
+
+
+def test_busy_only_while_another_tool_holds_the_device(ports):
+    lock_path().parent.mkdir(parents=True)
+    with lock_path().open('a') as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert Api().connection() == 'busy'
+    assert Api().connection() == 'connected'
+
+
+def test_checking_does_not_take_the_device(ports):
+    """A tool may open the EP-133 at any moment, so looking must never hold its lock."""
+    lock_path().parent.mkdir(parents=True)
+    lock_path().touch()
+    api = Api()
+    assert api.connection() == 'connected'
+    with lock_path().open('a') as mine:
+        fcntl.flock(mine, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_unplugged_wins_over_a_stale_lock(ports):
+    ports[:] = [[], []]
+    lock_path().parent.mkdir(parents=True)
+    with lock_path().open('a') as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert Api().connection() == 'unplugged'

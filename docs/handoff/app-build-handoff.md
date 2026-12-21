@@ -15,12 +15,14 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 - **Drums from a song:** `extract_kit` uses DrumSep since cae6cb0. The owner heard a test
   page and said the single sounds are "waaaay better". They have not yet commented on the
   final tool's cuts from three songs.
-- **The app:** no code yet. The owner approved the design as good enough to start.
+- **The app:** the window opens from `~/Applications/EP-133.app` and shows Connected, Busy
+  or Unplugged. Code is in `src/ep133_mcp/app`; the page calls `Api` in `api.py`. Make
+  the icon again with `uv run --extra app python tools/make_mac_app.py`. Unplugging the
+  real EP-133 with the window open is still to be tried by the owner.
 
 ## Do next
 
-`dnnvhkfb`: a Mac window (pywebview) opened from an icon that shows whether the EP-133 is
-connected. pywebview is not a dependency yet. Then `i881uaho` (saved projects), `qvox5lkq`
+Finish `dnnvhkfb` (the real unplug test), then `i881uaho` (saved projects), `qvox5lkq`
 (play one), `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and `606muvna`
 (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
@@ -54,11 +56,12 @@ editor, sound picker and patterns (`a2h7vntp`) come last.
 - A question is not a go-ahead. "Is there anything to test first?" was a question.
 - Test on copies. `extract_kit` deletes the WAVs in the clip's `kit/` folder first.
 - Never run `create_backup` unless asked, and never overwrite the MASTER backup.
-- Commit only when asked. `.claude/` is untracked and not part of this work.
+- For the app, commit and update dex at sensible points without asking (2026-12-21). Do
+  not push. `.claude/` is untracked and not part of this work.
 
 ## Checks
 
-574 tests passed on 2026-12-21. The suite is quicker split into parts and run at once.
+582 tests passed on 2026-12-21. The suite is quicker split into parts and run at once.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, not merged or pushed.
