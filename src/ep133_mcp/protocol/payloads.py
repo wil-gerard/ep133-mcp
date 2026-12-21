@@ -194,14 +194,25 @@ UPLOAD_CHUNK_BYTES = 433
 MAX_UPLOAD_BYTES = UPLOAD_CHUNK_BYTES * 65535  # leave u16 page for terminator
 
 
-def file_put_meta(name: str, data_size: int, slot: int) -> bytes:
+NATIVE_RATE = 46875
+
+
+def file_put_meta(name: str, data_size: int, slot: int, channels: int = 1, samplerate: int = NATIVE_RATE) -> bytes:
+    """Sample upload header. Sample Tool's uploadSound sends `{"channels":N,"samplerate":R}` here (its
+    other keys are undefined and drop out of the JSON; docs/research/upload-capture.md). Mono at the
+    native rate keeps the shorter header proven by our own capture."""
     name_bytes = name.encode('ascii')
     if not name_bytes or b'\0' in name_bytes or not 1 <= slot <= 999:
         raise ValueError('invalid upload name or slot')
     if not 0 < data_size <= MAX_UPLOAD_BYTES:
         raise ValueError('upload exceeds verified page range')
+    if channels not in (1, 2) or type(samplerate) is not int or not 1 <= samplerate <= 65535:
+        raise ValueError('upload must be mono or stereo at 1..65535 Hz')
+    fields = {'channels': channels}
+    if (channels, samplerate) != (1, NATIVE_RATE):
+        fields['samplerate'] = samplerate
     return (b'\x02\x00\x05' + struct.pack('>HHI', slot, 1000, data_size)
-            + name_bytes + b'\0{"channels":1}')
+            + name_bytes + b'\0' + json.dumps(fields, separators=(',', ':')).encode('ascii'))
 
 
 def file_put_project(project: int, data_size: int) -> bytes:

@@ -45,7 +45,7 @@ builds it; `DeviceSession.write_project` sends it with the sample upload's
 
 Also in the bundle: `setActiveProject(path)` is
 `setMetadata(/projects, {active: nodeId})` — a live metadata write on
-node 2000, not a boot-time setting as upstream assumed. Now exposed through confirmed `set_active_project`; hardware acceptance remains pending.
+node 2000, not a boot-time setting as upstream assumed. Now exposed through confirmed `set_active_project`; switching 5 to 2 read back correctly on 2026-12-21 (OS 2.5.1) and still held six minutes later.
 
 ## Tool
 

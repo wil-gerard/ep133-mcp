@@ -45,6 +45,7 @@ from .safety.install import Installer
 from .safety.library import export_project as _export_project, list_samples as _list_samples
 from .midi.playback import Playback, compile_pattern
 from .safety.selection import ProjectSelector
+from .safety.project_library import save_project as _save_project
 from .safety.recovery import Restorer
 from .safety.journal import Journal
 from .safety.params import ParamWriter
@@ -860,10 +861,11 @@ def diff_project(project: int, old: str, new: str | None = None) -> dict[str, An
         "status is ok or problems with each problem spelled out."
     ),
 )
-def check_ppak(path: str, project: int, slot_map: dict[str, int] | None = None) -> dict[str, Any]:
+def check_ppak(path: str, project: int, slot_map: dict[str, int] | None = None,
+               allow_missing_sounds: bool = False) -> dict[str, Any]:
     try:
         with _operation_lock:
-            return _check_ppak(path, project, _device(), slot_map)
+            return _check_ppak(path, project, _device(), slot_map, allow_missing_sounds)
     except DeviceError as e:
         return _error(e)
 
@@ -877,7 +879,8 @@ def check_ppak(path: str, project: int, slot_map: dict[str, int] | None = None) 
         "Write a .ppak's project TAR to project N (1..9) over SysEx, the way Sample Tool imports "
         "it (its uploadProjectArchive: FILE_PUT_META at the project node, data pages, terminator). "
         "Runs check_ppak first and refuses on any problem, including N being the active project; "
-        "included samples are verified/reused or uploaded first; slot_map explicitly remaps collisions. Requires a verified "
+        "included samples are reused or uploaded first; one whose slot holds another sound gets a free slot "
+        "(slot_map overrides). allow_missing_sounds loads a project whose missing sounds stay silent. Requires a verified "
         "current backup_id and returns needs_confirmation with the file's bpm/pads/patterns/scenes "
         "and what project N holds now; show that to the owner and repeat with confirm. The project "
         "is read back afterwards and compared byte-for-byte, then field-by-field if the bytes "
@@ -886,10 +889,11 @@ def check_ppak(path: str, project: int, slot_map: dict[str, int] | None = None) 
     ),
 )
 def import_ppak(path: str, project: int, backup_id: str, confirm: str | None = None,
-                slot_map: dict[str, int] | None = None) -> dict[str, Any]:
+                slot_map: dict[str, int] | None = None, allow_missing_sounds: bool = False) -> dict[str, Any]:
     try:
         with _operation_lock:
-            return _importer.import_ppak(path, project, backup_id, _device(), confirm, slot_map)
+            return _importer.import_ppak(path, project, backup_id, _device(), confirm, slot_map,
+                                         allow_missing_sounds)
     except DeviceError as e:
         return _error(e)
 
@@ -1014,6 +1018,17 @@ def restore_project(source: str, project: int, backup_id: str, confirm: str | No
 def export_project(source: str, project: int, out: str, include_samples: bool = True) -> dict[str, Any]:
     try:
         return _export_project(source, project, out, include_samples)
+    except DeviceError as e:
+        return _error(e)
+    except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile, tarfile.TarError) as e:
+        return {"error": type(e).__name__, "message": str(e)}
+
+
+@server.tool(description="Save a whole project (1..9) from the EP-133 to the computer: patterns, scenes, settings and every sound it uses, as a new folder in the library (~/Documents/ep133-library/projects, or EP133_LIBRARY_DIR) that import_ppak can load back. Never overwrites an earlier save; copies sounds already in the library. Reads about 25 KiB/s. missing_slots lists sounds the project points to that are no longer on the device. No device writes.")
+def save_project(project: int, name: str = "", note: str = "") -> dict[str, Any]:
+    try:
+        with _operation_lock:
+            return _save_project(_device(), project, name, note)
     except DeviceError as e:
         return _error(e)
     except (OSError, ValueError, EOFError, wave.Error, zipfile.BadZipFile, tarfile.TarError) as e:

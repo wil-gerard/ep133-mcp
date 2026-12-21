@@ -314,8 +314,9 @@ the file and the P06 mis-import happened that way. Offline: the file is a
 requested N, the TAR is complete and in the device's own flavour, every
 `/sounds` entry is a readable WAV. Against the device: SKU matches, N is
 not the active project, every slot the pads reference exists on the device
-or is carried in the file (else it imports as a stale reference), no carried
-sound targets an occupied slot, and a summary of what project N holds now.
+or is carried in the file (else it imports as a stale reference, refused
+unless `allow_missing_sounds`), a carried sound whose slot holds something
+else is given a free slot, and a summary of what project N holds now.
 `status` is `ok` or `problems`, each spelled out. The write path stays
 absent until Sample Tool's import is captured (Dex `0uxzjixo`); `import_ppak`
 will run this, then require a current backup and a token bound to

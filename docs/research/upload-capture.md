@@ -99,3 +99,23 @@ considered clean.
 - That the upload survives a power cycle.
 - That a pad assigned to slot 16 plays it.
 - Any delete or overwrite path for a library slot.
+
+## Stereo and sample rate — read from Sample Tool, 2026-12-21
+
+`uploadSound` in Sample Tool's bundle (`index-C1wBjhTa.js`, and the same code in the
+then-current `index-DYO1MrOF.js`) passes `{name, channels, samplerate, format, crc}` as the
+FILE_PUT_META JSON. Only `channels` and `samplerate` are normally defined at that point, so
+`JSON.stringify` sends `{"channels":2,"samplerate":44100}`. After the audio it writes the sound's
+metadata with the same two fields included. A 16-bit WAV at or below the device's top rate is sent
+unconverted, as interleaved PCM.
+
+Our upload now does both for anything but mono 46875 Hz, whose shorter header is the one captured
+above. A load checks `channels`, `samplerate` and `crc` on read-back and stops before the project
+write if any differs.
+
+**Proven on hardware 2026-12-21 (OS 2.5.1), by read-back.** Five stereo 44.1 kHz sounds (3.46 MB)
+were loaded with a ten-scene project into empty project 5, saved with `save_project`, cleared and
+deleted, then loaded from the save. The project read back byte for byte (92 files), every sound's
+CRC and complete metadata matched, and all other projects' bytes and sounds' metadata were
+unchanged. The save took 31 s (about 110 KB/s) and each load about 90 s. Not checked: mono at a
+non-native rate, and persistence over a power cycle.

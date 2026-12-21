@@ -58,12 +58,13 @@ class FakeDevice:
                 t.addfile(m, io.BytesIO(raw))
         return out.getvalue()
 
-    def upload_sample(self, slot, name, pcm):
+    def upload_sample(self, slot, name, pcm, channels=1, samplerate=46875):
         self.writes.append(('upload', slot))
         if slot == self.fail_upload:
             raise DeviceError('upload interrupted')
         self.slots.add(slot)
-        self.samples[slot] = {'crc': zlib.crc32(pcm), 'sample.end': len(pcm) // 2}
+        self.samples[slot] = {'crc': zlib.crc32(pcm), 'sample.end': len(pcm) // 2 // channels,
+                              'channels': channels, 'samplerate': samplerate}
         self.free -= len(pcm)
 
     def metadata(self, slot):

@@ -466,8 +466,9 @@ class DeviceSession:
         self._write_request(P.file_put_data(count, b''), timeout=self.PROJECT_COMMIT_TIMEOUT_S)
         self.begin_write()
 
-    def upload_sample(self, slot: int, name: str, pcm: bytes):
-        meta = P.file_put_meta(name, len(pcm), slot)  # validate before any I/O
+    def upload_sample(self, slot: int, name: str, pcm: bytes, channels: int = 1,
+                      samplerate: int = P.NATIVE_RATE):
+        meta = P.file_put_meta(name, len(pcm), slot, channels, samplerate)  # validate before any I/O
         self.begin_write()
         self._write_request(meta)
         count = (len(pcm) + P.UPLOAD_CHUNK_BYTES - 1) // P.UPLOAD_CHUNK_BYTES

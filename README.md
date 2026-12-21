@@ -68,6 +68,7 @@ For a client supporting `mcpServers`, replace the path with your checkout:
 | `list_files` / `stat_file` | Walk the device's file-id namespace; STAT one id |
 | `play_note` | Audition a pad with a MIDI note on the device's port |
 | `export_project` | Export one project and only its referenced samples from a backup; preserve WAV metadata |
+| `save_project` | Save a project and every sound it uses from the device into the local library, as a new version each time |
 | `list_samples` / `sample_usage` | Sample metadata and references across all nine projects, live or from a full backup |
 | `import_ppak` / `undo_last_import` | Import a project with its samples, explicit slot remapping and read-back; undo restores the exact project preimage |
 | `restore_samples` | Restore selected samples from a backup to their original slots; refuse differing occupied slots |
@@ -157,8 +158,9 @@ that will use sounds already on the destination.
 
 Run `check_ppak(path, project, slot_map)` before `import_ppak`. A carried sample
 can reuse its destination only when PCM and specified metadata match exactly.
-For a collision, supply an explicit mapping such as `{"16": 40}`; every pad in
-the imported project referring to slot 16 is remapped to 40. The preflight shows
+On a collision the sound goes to a free slot no project refers to, or reuses an
+identical sound already on the device; `{"16": 40}` chooses the slot yourself.
+Every pad in the imported project is remapped to match. The preflight shows
 uploads, reuses, memory requirements and existing references affected by filling
 an empty slot. Uploads happen before the project write. Failure stops the sequence
 and leaves a durable report; it is not an atomic transaction.
@@ -166,7 +168,7 @@ and leaves a durable report; it is not an atomic transaction.
 `restore_samples(source, slots, backup_id)` restores selected original slots.
 `restore_project(source, project, backup_id)` restores one project and its
 referenced samples. Both use the same confirmation and verification rules.
-Restoration currently accepts mono 46875 Hz 16-bit PCM with supported TNGE
+Restoration accepts mono or stereo 16-bit PCM at its stored sample rate with supported TNGE
 metadata and printable ASCII names up to 20 characters; unsupported formats are
 refused without conversion. Confirmed project imports save a private exact
 preimage for undo. Undo leaves uploaded audio in place and refuses subsequent

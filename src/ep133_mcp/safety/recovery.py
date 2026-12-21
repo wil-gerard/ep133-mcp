@@ -74,11 +74,12 @@ def parse_sound(name, data):
     if (b'smpl' in seen or b'acid' in seen) and not tnge_seen:
         raise invalid('Sampler metadata without TNGE is not supported for exact restoration')
     with wave.open(io.BytesIO(data)) as wav:
-        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getcomptype()) != (1, 2, 46875, 'NONE'):
-            raise invalid('Restore supports 46875 Hz mono 16-bit PCM only')
+        channels, rate = wav.getnchannels(), wav.getframerate()
+        if channels not in (1, 2) or wav.getsampwidth() != 2 or not 1 <= rate <= 65535 or wav.getcomptype() != 'NONE':
+            raise invalid('Restore supports mono or stereo 16-bit PCM at 1..65535 Hz only')
         frames = wav.getnframes()
         pcm = wav.readframes(frames)
-        if not 0 < len(pcm) <= MAX_PCM_BYTES or len(pcm) != frames * 2:
+        if not 0 < len(pcm) <= MAX_PCM_BYTES or len(pcm) != frames * 2 * channels:
             raise invalid('Empty, truncated or oversized PCM')
     validators = SLOT_FIELDS | {'sample.start': _int(0, frames), 'sample.end': _int(1, frames),
                                 'sound.bpm': _number(0, 200)}
@@ -95,11 +96,25 @@ def parse_sound(name, data):
     loop_start, loop_end = fields.get('sound.loopstart', -1), fields.get('sound.loopend', -1)
     if (loop_start == -1) != (loop_end == -1) or (loop_start >= 0 and not 0 <= loop_start <= loop_end <= frames):
         raise invalid('Invalid loop range')
-    return {'name': name, 'pcm': pcm, 'frames': frames, 'crc': zlib.crc32(pcm),
+    return {'name': name, 'pcm': pcm, 'frames': frames, 'channels': channels, 'samplerate': rate, 'crc': zlib.crc32(pcm),
             'sha256': hashlib.sha256(pcm).hexdigest(), 'fields': fields}
 
 
-def plan_sounds(sounds, device, slot_map=None):
+def device_fields(sample):
+    """Everything about a sound, besides its audio, that the device must hold for an exact restore."""
+    return {'name': sample['name'], 'channels': sample['channels'], 'samplerate': sample['samplerate'],
+            **sample['fields']}
+
+
+def holds(meta, sample):
+    """The device's crc is a CRC-32 of the raw audio (docs/research/upload-capture.md), so no re-read."""
+    return bool(meta) and meta.get('crc') == sample['crc'] and all(
+        meta.get(k) == v for k, v in device_fields(sample).items())
+
+
+def plan_sounds(sounds, device, slot_map=None, relocate=False, avoid=(), live=None):
+    """Where each sound goes. With relocate, a sound whose slot holds something else is matched to an
+    identical sound already on the device, or given a free slot no project (nor `avoid`) refers to."""
     indexed = sound_index(sounds)
     mapping = {}
     for key, value in (slot_map or {}).items():
@@ -112,20 +127,34 @@ def plan_sounds(sounds, device, slot_map=None):
     targets = [mapping.get(s, s) for s in indexed]
     if len(targets) != len(set(targets)):
         raise invalid('Two sounds cannot map to the same destination')
-    plan = []
+    plan, displaced = [], []
     for source, (_, name, data) in sorted(indexed.items()):
         sample = parse_sound(name, data)
         target = mapping.get(source, source)
-        action = 'upload'
+        entry = {'source_slot': source, 'slot': target, 'action': 'upload', **sample}
+        plan.append(entry)
         if device.slot_exists(target):
-            meta = device.metadata(target)
-            expected = {'name': name, **sample['fields']}
-            if (not meta or meta.get('crc') != sample['crc'] or
-                    any(meta.get(k) != v for k, v in expected.items()) or
-                    device.slot_pcm(target) != sample['pcm']):
+            if holds(device.metadata(target), sample):
+                entry['action'] = 'reuse'
+            elif relocate and source not in mapping:
+                displaced.append(entry)
+            else:
                 raise invalid('Destination contains different audio or metadata; provide an explicit free slot_map', observed=target)
-            action = 'reuse'
-        plan.append({'source_slot': source, 'slot': target, 'action': action, **sample})
+    if displaced:
+        live = live or snapshot(device)
+        device.begin_read()
+        taken = set(targets) | set(avoid)
+        on_device = {slot: device.metadata(slot) for slot in sorted(live['slots'] - taken)}
+        free = iter(sorted(set(range(1, 1000)) - live['slots'] - taken - {slot for slot, _ in live['pads'].values()}))
+        for entry in displaced:
+            same = next((slot for slot, meta in on_device.items() if holds(meta, entry)), None)
+            if same is not None:
+                entry.update(slot=same, action='reuse')
+                del on_device[same]
+                continue
+            entry['slot'] = next(free, None)
+            if entry['slot'] is None:
+                raise invalid('No free library slot for a sound', observed=entry['source_slot'])
     required = sum(len(e['pcm']) for e in plan if e['action'] == 'upload')
     if required and required >= device.sample_root().free_space_in_bytes:
         raise invalid('Insufficient free sample memory', observed={'required_pcm_bytes': required})
@@ -139,43 +168,38 @@ def sound_impact(plan, live):
     } for e in plan]
 
 
-def upload_sounds(plan, device, journal, record, live):
-    """Persist each attempted write; stop on drift, rejection or a read-back mismatch."""
-    if not plan:
-        return
-    expected = {**live, 'slots': set(live['slots'])}
+def upload_sounds(plan, device, journal, record):
+    """Persist each attempted write; stop on an occupied slot, rejection or a read-back mismatch.
+
+    The caller's preflight snapshot stands for the whole load, as it does for a kit install: the owner
+    is the only writer, so per sound only the slot itself and the device's CRC and metadata are checked."""
     for sample, entry in zip(plan, record['sounds']):
-        fresh = snapshot(device)
-        if any(fresh[k] != expected[k] for k in ('sku', 'os_version', 'serial', 'slots', 'pads')):
-            raise VerificationFailed('Device changed during restore', next_step='Inspect the journal and take a fresh backup.')
+        slot = sample['slot']
+        device.begin_read()
         if sample['action'] == 'reuse':
-            # Revalidate the bytes and metadata immediately before relying on this slot.
-            meta = device.metadata(sample['slot'])
-            if device.slot_pcm(sample['slot']) != sample['pcm'] or any(
-                    meta.get(k) != v for k, v in {'name': sample['name'], **sample['fields']}.items()):
-                raise invalid('Reused sample changed after preflight', observed=sample['slot'])
+            if not holds(device.metadata(slot), sample):
+                raise invalid('Reused sample changed after preflight', observed=slot)
             entry['status'] = 'reused'
             journal.save(record)
             continue
-        if device.slot_exists(sample['slot']) or len(sample['pcm']) >= device.sample_root().free_space_in_bytes:
-            raise invalid('Upload destination or free memory changed', observed=sample['slot'])
+        if device.slot_exists(slot) or len(sample['pcm']) >= device.sample_root().free_space_in_bytes:
+            raise invalid('Upload destination or free memory changed', observed=slot)
         entry['status'] = 'upload_attempted'
         journal.save(record)
-        device.upload_sample(sample['slot'], sample['name'], sample['pcm'])
+        device.upload_sample(slot, sample['name'], sample['pcm'], channels=sample['channels'],
+                             samplerate=sample['samplerate'])
         entry['status'] = 'metadata_attempted'
         journal.save(record)
-        fields = {'name': sample['name'], **sample['fields']}
-        device.set_metadata(sample['slot'], fields)
+        # Sample Tool repeats channels and samplerate in this write too.
+        device.set_metadata(slot, device_fields(sample))
         device.begin_read()
-        meta = device.metadata(sample['slot'])
-        if not meta or meta.get('crc') != sample['crc'] or any(meta.get(k) != v for k, v in fields.items()) or device.slot_pcm(sample['slot']) != sample['pcm']:
-            raise VerificationFailed('Restored audio or metadata differs', observed=sample['slot'], next_step='Inspect the slot and journal; project was not imported.')
+        meta = device.metadata(slot)
+        if not holds(meta, sample):
+            raise VerificationFailed('Restored audio or metadata differs', observed={'slot': slot, 'metadata': meta},
+                                     expected={'crc': sample['crc'], **device_fields(sample)},
+                                     next_step='Inspect the slot and journal; project was not imported.')
         entry['status'] = 'restored'
-        expected['slots'].add(sample['slot'])
         journal.save(record)
-    fresh = snapshot(device)
-    if any(fresh[k] != expected[k] for k in ('sku', 'os_version', 'serial', 'slots', 'pads')):
-        raise VerificationFailed('Device changed during restore', next_step='Inspect the journal and take a fresh backup.')
 
 
 class Restorer:
@@ -211,7 +235,7 @@ class Restorer:
         self.journal.save(record)
         self.backups.invalidate()
         try:
-            upload_sounds(plan, device, self.journal, record, live)
+            upload_sounds(plan, device, self.journal, record)
             record['status'] = 'restored'
         except (DeviceError, OSError, ValueError) as e:
             record['status'] = 'partial'

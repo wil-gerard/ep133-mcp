@@ -129,7 +129,7 @@ def inspect_ppak(path: str | Path, project: int) -> dict:
     return out
 
 
-def check_ppak(path: str | Path, project: int, device, slot_map=None) -> dict:
+def check_ppak(path: str | Path, project: int, device, slot_map=None, allow_missing_sounds=False, live=None) -> dict:
     """inspect_ppak plus what the device says: active project, slot presence, what would be replaced."""
     report = inspect_ppak(path, project)
     greeting = device.greet()
@@ -147,13 +147,15 @@ def check_ppak(path: str | Path, project: int, device, slot_map=None) -> dict:
     report["slots"] = {"on_device": present, "absent_from_device": missing,
                        "absent_and_not_included": [s for s in missing if s not in report["included_sounds"]],
                        "included_but_already_on_device": [s for s in report["included_sounds"] if s in present]}
+    report["warnings"] = []
     if report["slots"]["absent_and_not_included"]:
-        report["problems"].append("pads reference slots that are neither on the device nor in the file: "
-                                  f"{report['slots']['absent_and_not_included']} - they would import as stale references")
+        report["warnings" if allow_missing_sounds else "problems"].append("pads reference slots that are neither on the device nor in the file: "
+                                  f"{report['slots']['absent_and_not_included']} - they would import as stale references"
+                                  + ("" if allow_missing_sounds else "; allow_missing_sounds accepts that"))
     if report["included_sounds"] or slot_map:
         try:
             _, _, sounds = read_pak(Path(path).expanduser().read_bytes())
-            plan = plan_sounds(sounds, device, slot_map)
+            plan = plan_sounds(sounds, device, slot_map, relocate=True, avoid=report["referenced_slots"], live=live)
             report["sound_plan"] = [{k: v for k, v in e.items() if k != "pcm"} for e in plan]
             report["required_pcm_bytes"] = sum(len(e["pcm"]) for e in plan if e["action"] == "upload")
             report["free_bytes"] = device.sample_root().free_space_in_bytes
@@ -198,18 +200,20 @@ class Importer:
         self.journal = journal
         self._confirmations = {}
 
-    def import_ppak(self, path, project, backup_id, device, confirm=None, slot_map=None):
-        report = check_ppak(path, project, device, slot_map)
+    def import_ppak(self, path, project, backup_id, device, confirm=None, slot_map=None,
+                    allow_missing_sounds=False):
+        live = self.backups.require_current(backup_id, device)
+        report = check_ppak(path, project, device, slot_map, allow_missing_sounds, live)
         if report["problems"]:
             raise InvalidDestination("check_ppak found problems; nothing written", observed=report["problems"],
                                      next_step="Fix the file or pick another project, then retry.")
-        live = self.backups.require_current(backup_id, device)
         backup_path = self.backups.path_of(backup_id)
         raw = Path(path).expanduser().read_bytes()
         if hashlib.sha256(raw).hexdigest() != report["source_sha256"]:
             raise InvalidDestination("Import file changed during preflight", next_step="Retry with the intended file.")
         _, projects, sounds = read_pak(raw)
-        plan = plan_sounds(sounds, device, slot_map)
+        # Pin the slots check_ppak chose, so the plan is the one reported.
+        plan = plan_sounds(sounds, device, {str(e["source_slot"]): e["slot"] for e in report.get("sound_plan", [])})
         tar = projects[project]
         if any(e["source_slot"] != e["slot"] for e in plan):
             files = unpack_project(tar)
@@ -227,6 +231,9 @@ class Importer:
                   "events": sum(p["events"] for p in report["contents"]["patterns"]),
                   "would_replace": report["would_replace"], "referenced_slots": report["referenced_slots"]}
         impact["sounds"] = sound_impact(plan, live)
+        impact["sounds_not_in_file"] = {
+            "absent_from_device": report["slots"]["absent_and_not_included"],
+            "uses_device_sound": [s for s in report["slots"]["on_device"] if s not in report["included_sounds"]]}
         impact["source_sha256"] = hashlib.sha256(raw).hexdigest()
         impact["prior_sha256"] = hashlib.sha256(device.project_tar(project)).hexdigest()
         binding = hashlib.sha256(json.dumps({"backup_id": backup_id, "device_id": device_id(live),
@@ -272,7 +279,8 @@ class Importer:
         self.journal.save(record)
         self.backups.invalidate()
         try:
-            upload_sounds(plan, device, self.journal, record, live)
+            upload_sounds(plan, device, self.journal, record)
+            device.begin_read()
             if device.active_project() == project or device.project_tar(project) != prior:
                 raise VerificationFailed("Target project changed during sample upload", next_step="Inspect the journal and take a fresh backup.")
         except (DeviceError, OSError, ValueError) as e:

@@ -48,3 +48,11 @@ def test_upload_page_boundary():
         P.file_put_meta('tone', P.MAX_UPLOAD_BYTES + 1, 1)
     with pytest.raises(ValueError):
         P.file_put_data(65536, b'')
+
+
+def test_stereo_header_matches_sample_tool():
+    # Sample Tool: JSON.stringify({name, channels, samplerate, format, crc}) with only two defined.
+    assert P.file_put_meta('loop', 400, 14, 2, 44100).endswith(b'loop\0{"channels":2,"samplerate":44100}')
+    assert P.file_put_meta('loop', 400, 14).endswith(b'loop\0{"channels":1}')
+    with pytest.raises(ValueError):
+        P.file_put_meta('loop', 400, 14, 3, 44100)

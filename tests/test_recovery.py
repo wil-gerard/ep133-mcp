@@ -19,8 +19,8 @@ class Device(WriteDevice):
         super().__init__()
         self.audio = {}
 
-    def upload_sample(self, slot, name, pcm):
-        super().upload_sample(slot, name, pcm)
+    def upload_sample(self, slot, name, pcm, channels=1, samplerate=46875):
+        super().upload_sample(slot, name, pcm, channels, samplerate)
         self.audio[slot] = pcm
         self.samples[slot]['name'] = name
 
@@ -64,7 +64,7 @@ def test_restore_metadata_and_reuse_requires_exact_audio(tmp_path):
     assert result['status'] == 'restored'
     assert d.samples[40]['sound.pan'] == 2
     assert plan_sounds({'/sounds/040 tone.wav': data}, d)[0]['action'] == 'reuse'
-    d.audio[40] = b'corrupt'
+    d.samples[40]['crc'] += 1
     with pytest.raises(InvalidDestination):
         plan_sounds({'/sounds/040 tone.wav': data}, d)
 
@@ -151,3 +151,49 @@ def test_active_target_and_changed_backup_block_undo(tmp_path):
     with pytest.raises(VerificationFailed):
         importer.undo(d)
     assert len(d.written) == 1
+
+
+@pytest.mark.parametrize('channels, rate', [(2, 44100), (1, 22050)])
+def test_import_keeps_stereo_and_stored_rate(tmp_path, channels, rate):
+    d, b, j = setup(tmp_path)
+    pcm = bytes(range(200)) * 2
+    data = wav_bytes(pcm, {'channels': channels, 'samplerate': rate, 'sample.end': len(pcm) // 2 // channels})
+    path = ppak(tmp_path, files=minimal_project(pad7_slot=40), sounds={'/sounds/040 tone.wav': data})
+    _, out = approve(Importer(b, j), d, path, 7)
+    assert out['status'] == 'imported'
+    assert d.audio[40] == pcm
+    assert (d.samples[40]['channels'], d.samples[40]['samplerate']) == (channels, rate)
+
+
+def test_wrong_stored_rate_stops_before_the_project_write(tmp_path):
+    d, b, j = setup(tmp_path)
+    d.metadata = lambda slot: Device.metadata(d, slot) | ({'samplerate': 46875} if slot else {})
+    data = wav_bytes(bytes(400), {'channels': 2, 'samplerate': 44100})
+    path = ppak(tmp_path, files=minimal_project(pad7_slot=40), sounds={'/sounds/040 tone.wav': data})
+    _, out = approve(Importer(b, j), d, path, 7)
+    assert out['status'] == 'partial' and not d.written
+
+
+def test_import_moves_a_colliding_sound_then_reuses_it(tmp_path):
+    d, b, j = setup(tmp_path)
+    d.samples[16] = {'name': 'other', 'crc': 1, 'channels': 1, 'samplerate': 46875}
+    d.tars[2] = pack_project(minimal_project(pad7_slot=1))     # a stale reference elsewhere: leave slot 1 empty
+    path = ppak(tmp_path, sounds={'/sounds/016 tone.wav': wav()})
+    importer = Importer(b, j)
+    _, out = approve(importer, d, path, 7)
+    assert out['status'] == 'imported' and out['sounds'][0]['slot'] == 2
+    assert stored_pads(d.tars[7])[6]['stored_slot'] == 2 and d.samples[16]['name'] == 'other'
+    d.written.clear()
+    _, again = approve(importer, d, path, 7)
+    assert (again['sounds'][0]['slot'], again['sounds'][0]['status']) == (2, 'reused')
+
+
+def test_import_with_missing_sounds_needs_the_flag(tmp_path):
+    d, b, j = setup(tmp_path)
+    path = ppak(tmp_path, files=minimal_project(pad7_slot=40))
+    importer = Importer(b, j)
+    with pytest.raises(InvalidDestination):
+        importer.import_ppak(path, 7, 'backup', d)
+    first = importer.import_ppak(path, 7, 'backup', d, allow_missing_sounds=True)
+    assert first['impact']['sounds_not_in_file'] == {'absent_from_device': [40], 'uses_device_sound': []}
+    assert importer.import_ppak(path, 7, 'backup', d, first['confirm'], allow_missing_sounds=True)['status'] == 'imported'
