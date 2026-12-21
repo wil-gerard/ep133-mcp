@@ -17,12 +17,12 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
   final tool's cuts from three songs.
 - **The app:** the window opens from `~/Applications/EP-133.app` and shows Connected, Busy
   or Unplugged. Code is in `src/ep133_mcp/app`; the page calls `Api` in `api.py`. Make
-  the icon again with `uv run --extra app python tools/make_mac_app.py`. Unplugging the
-  real EP-133 with the window open is still to be tried by the owner.
+  the icon again with `uv run --extra app python tools/make_mac_app.py`. The owner
+  confirmed it follows the real EP-133 being unplugged and plugged back in.
 
 ## Do next
 
-Finish `dnnvhkfb` (the real unplug test), then `i881uaho` (saved projects), `qvox5lkq`
+`dnnvhkfb` (the window) is done. Next is `i881uaho` (saved projects), `qvox5lkq`
 (play one), `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and `606muvna`
 (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
