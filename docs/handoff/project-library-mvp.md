@@ -112,6 +112,7 @@ owner said not to clean them up. The library save "Round trip test" matches them
 
 ## State of the repo
 
-The save and load work is uncommitted on `main`: 564 tests passed on 2026-12-21
-(`uv run pytest -q`). `main` was already ahead of `origin/main`. There are 42
+The save and load work is on branch `feat/project-library`, not merged or pushed:
+564 tests passed on 2026-12-21 (`uv run pytest -q`). `main` was already ahead of
+`origin/main`. There are 42
 tools; the README still needs its refresh, tracked on `fseydiaq`.
