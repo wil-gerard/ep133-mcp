@@ -1,14 +1,13 @@
 # Handoff — project library MVP
 
 Written 2026-12-21, updated the same day: saving and loading are built and proven
-on the EP-133; the page is not started. The plan is dex epic `eyw9w6cp`;
+on the EP-133; the app is not started. The plan is dex epic `eyw9w6cp`;
 run `dex show <id> --full` for each task. This note holds what the tasks do not.
 
 ## Start here
 
-Tasks 1-3 below are done. Next is the app design research, `72rvydwa`, which the
-owner must approve before the page starts (owner's decision, 2026-12-21).
-`u6d0drom` (make room) does not depend on it.
+Start with [app-build-handoff.md](app-build-handoff.md): current status, next step and
+decisions. This file keeps the details on saving, loading and the device.
 
 This file is the running log for this epic: what the next agent needs that the
 code and dex do not say. Dex holds what to do and what was done;
@@ -22,8 +21,7 @@ sounds and load it back as it was. Free and local.
 
 - MVP, done quickly. A few useful tests, not an exhaustive matrix.
 - The design was approved in chat and lives in the epic. There is no separate
-  spec, and the owner does not need another round of design questions. The
-  exception is the page's look and layout: `72rvydwa` needs the owner's approval.
+  spec, and the owner does not need another round of design questions.
 - The computer preview does not need effects or a recording of the device.
 - Saving should be one click. Missing sounds in old projects are fine.
 - Explain things in plain words. Say which direction data moves (EP to
@@ -36,15 +34,18 @@ sounds and load it back as it was. Free and local.
 | 1 (done) | `d0q04b1g` load stereo / 44.1 kHz sounds | — |
 | 2 (done) | `9uck3il2` save a project from the device | — |
 | 3 (done) | `744tqky8` save, clear, load, compare | 1, 2, device and owner |
-| 4 | `i881uaho` page: browse, name, note, import old backups | 2, `72rvydwa` |
-| 5 | `qvox5lkq` play a project on the page | 4 |
-| 6 | `l2vqwzmp` save and load buttons | 3, 4 |
-| 7 | `u6d0drom` make room on the device | 3 |
+| 4 | `dnnvhkfb` app window, shows the EP-133 connection | — |
+| 5 | `i881uaho` page: browse, name, note, import old backups | 2, 4 |
+| 6 | `qvox5lkq` play a project on the page | 5 |
+| 7 | `l2vqwzmp` save and load buttons | 3, 5 |
+| 8 | `u6d0drom` make room on the device | 3 |
+| 9 | `606muvna` sounds screen | 4 |
 
 `uf8z6n6o` is the backlog: song mode, effects in the preview, tags, search.
 It also holds `clsukvu3`, a chat with Claude inside the app.
 
-The app is a local web page, not a desktop app; the reasons are in the epic.
+The app is a desktop app using pywebview (decided 2026-12-21), not a page opened in
+a browser; the reasons are in the epic. "Page" in the tasks means a screen in it.
 
 ## How saving and loading work now
 
@@ -113,6 +114,6 @@ owner said not to clean them up. The library save "Round trip test" matches them
 ## State of the repo
 
 The save and load work is on branch `feat/project-library`, not merged or pushed:
-564 tests passed on 2026-12-21 (`uv run pytest -q`). `main` was already ahead of
+574 tests passed on 2026-12-21 (`uv run pytest -q`). `main` was already ahead of
 `origin/main`. There are 42
 tools; the README still needs its refresh, tracked on `fseydiaq`.
