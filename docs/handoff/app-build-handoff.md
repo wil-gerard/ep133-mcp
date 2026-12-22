@@ -22,34 +22,32 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 ## Do next
 
-`dnnvhkfb` (the window) is done. Next is `i881uaho` (saved projects), `qvox5lkq`
-(play one), `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and `606muvna`
+`dnnvhkfb` (the window) is done and `i881uaho` (saved projects) is built. Next is
+`qvox5lkq` (play one), `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and `606muvna`
 (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Next chunk: the Projects page (`i881uaho`)
+## The Projects page (`i881uaho`): built, waiting for the owner to try it
 
-Done when the owner opens the app, sees their old backups plus new saves as cards, and
-can rename one and add a note. Not started.
-
-- **Page:** `E3Projects`: title, search over names and notes, a four-column grid of cards,
-  and a bar below for the picked card's name and note. A card shows a pattern picture
-  (four rows, one per group), name, bpm, date and number of sounds, plus any missing.
-- **Left out for now:** Play (`qvox5lkq`), and Save slot and Load into slot (`l2vqwzmp`).
-  In the left list, show only Projects.
-- **Data:** each save is a folder under `library_root()` in `safety/project_library.py`,
-  with `project.ppak` and `info.json`. A rename or note changes only `info.json`, never
-  the folder name. `safety/import_project.py:inspect_ppak` and `protocol/decode.py` read
-  the contents, including the patterns for the picture.
-- **Old backups:** `~/Documents/ep133-backups` has 31 `.pak` and 26 `.ppak` files, some in
-  subfolders. An earlier count found 18 distinct projects with patterns; count again.
-  A `.pak` holds several projects, so split it. Only read this folder. Skip empty
-  projects, and duplicates by `content_sha256`, worked out the same way as `save_project`
-  does. Importing twice must add nothing.
-- **Names:** a backup's file name is no project name, so imports need a plain default the
-  owner can change. Show versions of one project together; the design does not say how, so
-  pick the simplest way and show the owner.
+- **Code:** `safety/saved_projects.py` lists, names and imports; `Api` has `songs`,
+  `import_backups`, `rename` and `set_note`; the page is `app/index.html`.
+- **Import runs each time the app opens.** The first run takes about 8 seconds and 100 MB.
+  `.backups-read.json` in the library lists the backup files already read, so later runs
+  are instant. `EP133_BACKUPS_DIR` overrides the folder, which is only ever read.
+- **What is copied:** one save per project number and set of notes, the copy with the most
+  sounds, then the oldest. That gives 18 from 36 different copies. Projects without
+  notes are skipped. A deleted import does not come back unless a new backup holds it.
+- **Versions:** saves sharing over half their notes are one card, whatever their project
+  number. The owner approved this. The 18 versions make 10 cards; "Round trip test"
+  shares a card with the old project 1 it was copied from.
+- **Names and notes:** renaming names every version of the song; each version has its own
+  note. The picture is each group's busiest bar, 16 steps.
 - `20261221-153215-P05-round-trip-test` is a test save. Do not delete it unasked.
+- **Testing the page:** run it with `EP133_LIBRARY_DIR` set to a scratch copy, so the
+  owner's names stay as they are. Typing into the window by remote control does not
+  arrive; drive it with pywebview's `evaluate_js` instead.
+- Do not redraw cards when the window comes to the front unless something changed: it
+  swallows the click that brought it there.
 
 How the app works, learned the hard way:
 
