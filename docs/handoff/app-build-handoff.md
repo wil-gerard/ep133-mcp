@@ -23,11 +23,61 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 ## Do next
 
 `dnnvhkfb` (the window) is done and `i881uaho` (saved projects) is built. Next is
-`qvox5lkq` (play one), `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and `606muvna`
-(sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
+`qvox5lkq` (play one), then `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and
+`606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## The Projects page (`i881uaho`): built, waiting for the owner to try it
+## Next chunk: play a saved project (`qvox5lkq`)
+
+Done when the owner recognizes a few projects by ear. Not started. No device needed.
+
+- **Page:** the round play button at the left of the bottom bar in `E3Projects`, plus a way
+  to step through scenes and to pick a group's pattern that is in no scene. The design
+  does not show the last two; pick the simplest way and show the owner.
+- **Sound:** Web Audio in the page. One new `Api` method returns a save's patterns, scenes,
+  pads and WAVs (base64; about 5 MB per project). Create or resume the `AudioContext`
+  inside the click itself, before waiting for the data, or it may stay silent.
+- **Timing:** 384 ticks a bar, 96 a beat, at the project's bpm. A pattern may hold notes past
+  its last bar; skip them. A scene's groups often differ in length: loop each on its own
+  length. That is the assumption, not proven on the EP-133.
+- **Events:** `decode_project` gives pad 1..12, tick, duration, note and velocity.
+- **Pad settings** are in each pad's `raw` record. `decode_pad_record` returns only the slot
+  and length, so extend it. Offsets, confirmed by comparing `session-08` to `session-12`
+  before and after known edits (`docs/research/pad-params-proof.md`):
+
+| Byte | Setting |
+|---|---|
+| 1-2 | slot, u16 |
+| 4-6 | trim start in frames (always 0 in byte 7) |
+| 8-11 | trimmed length in frames, u32 |
+| 16 | level, 0-200, 100 is normal |
+| 17 | pitch in semitones, signed; bytes 25-26 may be the fraction, not proven |
+| 18 | pan, signed, -16 to 16 |
+| 19, 20 | attack, release |
+| 21 | time mode, 0 off, 2 bar |
+| 22 | mute group, 0 or 1 |
+| 23 | 0 one-shot, 1 key, 2 legato |
+| 24 | root note; probably the note that plays at original pitch |
+
+- Trim is in frames of the sound's own rate (44.1 kHz, 46.875 kHz or 22.05 kHz); the browser
+  resamples, so divide by the WAV's rate, not the context's.
+- One-shots ignore note length; key and legato sounds stop at it. Level curve, velocity
+  curve and the units of attack and release are not known: start simple, tune by ear.
+- **Many old projects are partly silent.** Notes whose sound is saved: Project 7 has 1 of
+  376, Project 8 159 of 772, Project 9 274 of 1182; Project 1 of 29 Nov has all 58,
+  Project 2 62 of 63, Project 3 of 13 Sep 612 of 809. Tell the owner before they test, and
+  test with the last three. Say so on the page when a scene has nothing to play.
+- **Which scene first:** dex says the first with notes, but Project 2's scene 1 is a single
+  note. Suggest starting on the scene with the most notes that can be heard.
+- **Left out:** effects, time-stretch, song mode, and Save and Load buttons (`l2vqwzmp`).
+- 99 scenes in Project 1 (29 Nov) and Project 6 (10 Sep) repeat the same patterns: show
+  each different scene once.
+
+## The Projects page (`i881uaho`): built, owner has not renamed anything yet
+
+The owner opened it on 2026-12-21 and the import ran on their real library: 18 added,
+backups unchanged. They have not said whether it works for them. Ask, then complete it.
+
 
 - **Code:** `safety/saved_projects.py` lists, names and imports; `Api` has `songs`,
   `import_backups`, `rename` and `set_note`; the page is `app/index.html`.
@@ -95,7 +145,7 @@ How the app works, learned the hard way:
 
 ## Checks
 
-583 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
+600 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
 seconds in six parts.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
