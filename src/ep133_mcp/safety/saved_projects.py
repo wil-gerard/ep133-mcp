@@ -22,6 +22,7 @@ from ..protocol.projects import project_entry, read_pak
 from .capture import wav_pcm
 from .errors import InvalidDestination, VerificationFailed
 from .library import references, sound_index
+from .playback import parts, playback
 from .project_library import INFO, PPAK, library_root, store
 
 SEEN = '.backups-read.json'
@@ -76,7 +77,8 @@ def list_songs(root=None):
         notes = _notes(decoded)
         version = {'id': folder.name, 'name': info['name'], 'note': info['note'], 'saved_at': info['saved_at'],
                    'project': info['project'], 'bpm': info['bpm'], 'sounds': len(info['sounds']),
-                   'missing': len(info['missing_slots']), 'picture': _picture(decoded)}
+                   'missing': len(info['missing_slots']), 'picture': _picture(decoded),
+                   'parts': parts(decoded, {sound['slot'] for sound in info['sounds']})}
         same = [s for s in songs if any(notes and n and len(notes & n) > SAME_SONG * min(len(notes), len(n))
                                         for n, _ in s)]
         songs = [s for s in songs if s not in same] + [[(notes, version), *(v for s in same for v in s)]]
@@ -87,11 +89,22 @@ def list_songs(root=None):
 
 def edit_save(save, root=None, **changes):
     """Change a save's name or note in its info.json; nothing else in the folder is touched."""
+    path = _info_path(save, root)
+    _replace(path, json.loads(path.read_text()) | changes)
+
+
+def play_save(save, root=None):
+    """The notes, pad settings and sounds of one save, for the page to play."""
+    path = _info_path(save, root)
+    return playback(path.parent, json.loads(path.read_text()))
+
+
+def _info_path(save, root):
     root = root or library_root()
     path = root / save / INFO
     if path.parent.parent != root or save.startswith('.') or not path.is_file():
         raise InvalidDestination('No such save', observed=save, next_step='Reopen the app.')
-    _replace(path, json.loads(path.read_text()) | changes)
+    return path
 
 
 def _replace(path, value):

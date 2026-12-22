@@ -35,11 +35,17 @@ h2{margin:0;font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.02em
 .name{display:flex;justify-content:space-between;gap:10px;width:100%;font-size:17px;font-weight:600}
 .name span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meta{margin-top:-6px;color:var(--mute);font-size:14px}
-.picked{flex:none;display:flex;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
+.picked{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
 .picked input,.picked select{height:44px;padding:0 16px;border-radius:22px;background:var(--panel)}
 .picked select{appearance:none;-webkit-appearance:none;padding-right:36px;background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23A2A8B6' stroke-width='1.6'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 16px center}
-#name{width:240px;font-weight:600}
-#note{flex:1;min-width:0}
+#name{width:200px;font-weight:600}
+#note{flex:1;min-width:200px}
+#silent{flex-basis:100%;margin:0;color:var(--accent)}
+.player{display:flex;align-items:center;gap:6px}
+.player button{width:34px;height:34px;border-radius:17px;text-align:center;background:var(--on)}
+.player #play{width:44px;height:44px;margin-right:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#1B1E25}
+.player select{width:172px}
+.player button:disabled{opacity:.4;cursor:default}
 .strip{flex:none;min-height:118px;padding:14px 24px 16px;display:flex;align-items:center;gap:14px;background:var(--dark)}
 .dot{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--mute)}
 .strip b{display:block;font-size:20px;font-weight:600}
@@ -55,10 +61,11 @@ h2{margin:0;font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.02em
 <div class="top"><h2>Projects</h2><span id="status" role="status"></span></div>
 <label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg><input id="search" aria-label="Search names and notes" placeholder="Search names and notes" autocomplete="off" spellcheck="false"></label>
 <div class="cards"></div>
-<div class="picked" hidden><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"></div>
+<div class="picked" hidden><p id="silent" role="status" hidden></p><div class="player"><button id="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor"/></svg></button><button id="back" aria-label="Previous scene">&#8592;</button><select id="part" aria-label="Scene or pattern"></select><button id="forward" aria-label="Next scene">&#8594;</button></div><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"></div>
 </main>
 <section class="strip" aria-label="On the EP-133" role="status"><i class="dot"></i><div><b></b><span></span></div></section>
 </div>
+<script src="player.js"></script>
 <script>
 const WORDS = {
   connected: ['Connected', 'Your EP-133 is ready.'],
@@ -154,9 +161,92 @@ function drawPicked() {
     const time = new Date(o.saved_at).toTimeString().slice(0, 5);
     return new Option(`${day(o.saved_at)}, ${time}, project ${o.project}`, o.id, false, o.id === picked);
   }));
+  drawPlayer();
+}
+
+const PLAY = 'M2 1l9 5-9 5z', PAUSE = 'M2 1h3v10H2zM7 1h3v10H7z';
+const chosen = new Map();           // the scene or pattern last picked in each version
+let context = null, player = null, playing = false, inPlayer = null, turn = 0;
+
+// Start where the most can be heard; a pattern outside the scenes only when every scene is silent.
+function partOf(v) {
+  if (chosen.has(v.id)) return Math.min(chosen.get(v.id), v.parts.length - 1);
+  const scenes = v.parts.filter(p => p.name.startsWith('Scene') && p.heard);
+  const best = (scenes.length ? scenes : v.parts).reduce((a, b) => (b.heard > a.heard ? b : a), { heard: -1 });
+  return v.parts.indexOf(best);
+}
+
+function drawPlayer() {
+  const v = versionOf(picked), at = partOf(v), part = v.parts[at];
+  const options = v.parts.map((p, i) => new Option(p.heard ? p.name : `${p.name} (silent)`, i, false, i === at));
+  const scenes = options.filter((_, i) => v.parts[i].name.startsWith('Scene'));
+  const groups = [['Scenes', scenes], ['In no scene', options.slice(scenes.length)]].filter(([, list]) => list.length);
+  $('part').replaceChildren(...groups.map(([label, list]) => {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    group.append(...list);
+    return group;
+  }));
+  $('back').disabled = at <= 0;
+  $('forward').disabled = at >= v.parts.length - 1;
+  $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  $('play').querySelector('path').setAttribute('d', playing ? PAUSE : PLAY);
+  $('silent').hidden = Boolean(part?.heard);
+  $('silent').textContent = !part ? 'This project has nothing to play.'
+    : !part.notes ? `${part.name} has nothing to play: it has no notes.`
+    : `${part.name} has nothing to play: its sounds are missing or turned down to zero.`;
+}
+
+function stop() {
+  turn++;                           // a project still loading must not start any more
+  playing = false;
+  player?.stop();
+  inPlayer = null;
+}
+
+// Must be called straight from a click: the page may only start sound then.
+async function play() {
+  const v = versionOf(picked), mine = ++turn;
+  context ??= new AudioContext();
+  player ??= new Player(context);
+  playing = true;
+  drawPlayer();
+  try {
+    await context.resume();
+    if (player.save !== v.id) {
+      const ready = await player.decode(await pywebview.api.playback(v.id));
+      if (mine !== turn) return;
+      player.use(ready);
+      player.save = v.id;
+    }
+    const part = `${v.id} ${partOf(v)}`;
+    if (mine === turn && inPlayer !== part) {
+      player.start(v.parts[partOf(v)]?.patterns ?? []);
+      inPlayer = part;
+    }
+  } catch {
+    if (mine !== turn) return;
+    stop();
+    drawPlayer();
+    say('This project could not be played.');
+  }
+}
+
+function pause() {
+  turn++;
+  playing = false;
+  context.suspend();
+  drawPlayer();
+}
+
+function choosePart(index) {
+  chosen.set(picked, index);
+  if (playing) play();
+  drawPlayer();
 }
 
 function pick(id) {
+  if (id !== picked) stop();
   picked = id;
   drawCards();
   drawPicked();
@@ -184,6 +274,10 @@ async function saveAll() {
   }
 }
 
+$('play').onclick = () => (playing ? pause() : play());
+$('part').onchange = e => choosePart(Number(e.target.value));
+$('back').onclick = () => choosePart(partOf(versionOf(picked)) - 1);
+$('forward').onclick = () => choosePart(partOf(versionOf(picked)) + 1);
 $('search').oninput = drawCards;
 $('version').onchange = e => pick(e.target.value);
 $('name').oninput = e => {
@@ -210,7 +304,10 @@ async function load() {
   if (loaded && JSON.stringify(answer.songs) === JSON.stringify(songs)) return answer.unreadable.length;
   songs = answer.songs;
   loaded = true;
-  if (!versionOf(picked)) picked = songs[0]?.[0].id ?? null;
+  if (!versionOf(picked)) {
+    stop();
+    picked = songs[0]?.[0].id ?? null;
+  }
   drawCards();
   drawPicked();
   return answer.unreadable.length;

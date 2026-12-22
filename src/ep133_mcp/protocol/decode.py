@@ -23,6 +23,7 @@ FX_SELECTOR = 4
 FX_PARAMS = 34
 FX_PARAMS_OFFSET = 8
 SCENES_TRAILER = enc.SCENES_HEAD + enc.SCENE_CHUNK * enc.SCENE_SLOTS   # 601
+PLAY_MODES = {0: "oneshot", 1: "key", 2: "legato"}
 SONG_LENGTH_OFFSET = 11                                                # within the trailer
 
 
@@ -103,7 +104,17 @@ def decode_pad_record(record: bytes) -> dict:
     if len(record) not in enc.PAD_RECORD_SIZES:
         raise ValueError(f"pad record must be one of {enc.PAD_RECORD_SIZES} bytes, not {len(record)}")
     return {"stored_slot": struct.unpack_from("<H", record, 1)[0],
+            "trim_start": struct.unpack_from("<I", record, 4)[0],
             "stored_length": struct.unpack_from("<I", record, 8)[0],
+            "level": record[16],                                        # 0-200, 100 is normal
+            "pitch": struct.unpack_from("b", record, 17)[0],            # semitones
+            "pan": struct.unpack_from("b", record, 18)[0],              # -16 left to 16 right
+            "attack": record[19],
+            "release": record[20],
+            "time_mode": record[21],
+            "mute_group": bool(record[22]),
+            "play_mode": PLAY_MODES.get(record[23], record[23]),
+            "root_note": record[24],
             "raw": record.hex()}
 
 

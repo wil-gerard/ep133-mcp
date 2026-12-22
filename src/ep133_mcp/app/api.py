@@ -31,6 +31,10 @@ class Api:
         """Every saved project, versions of one song together. Reads files only."""
         return saved_projects.list_songs()
 
+    def playback(self, save: str) -> dict:
+        """The notes, pad settings and sounds of one saved project."""
+        return saved_projects.play_save(save)
+
     def import_backups(self) -> dict:
         """Copy projects from the old backups that the library does not have yet."""
         return saved_projects.import_backups()

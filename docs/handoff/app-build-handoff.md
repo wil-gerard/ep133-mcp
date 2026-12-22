@@ -22,27 +22,33 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 ## Do next
 
-`dnnvhkfb` (the window) is done and `i881uaho` (saved projects) is built. Next is
-`qvox5lkq` (play one), then `l2vqwzmp` (save and load buttons), `u6d0drom` (make room) and
-`606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
+`dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is
+built and waits for the owner's ears. Next is `l2vqwzmp` (save and load buttons),
+`u6d0drom` (make room) and `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Next chunk: play a saved project (`qvox5lkq`)
+## Playing a saved project (`qvox5lkq`): built, owner has not listened yet
 
-Done when the owner recognizes a few projects by ear. Not started. No device needed.
+Done when the owner recognizes a few projects by ear. No device needed.
 
-- **Page:** the round play button at the left of the bottom bar in `E3Projects`, plus a way
-  to step through scenes and to pick a group's pattern that is in no scene. The design
-  does not show the last two; pick the simplest way and show the owner.
-- **Sound:** Web Audio in the page. One new `Api` method returns a save's patterns, scenes,
-  pads and WAVs (base64; about 5 MB per project). Create or resume the `AudioContext`
-  inside the click itself, before waiting for the data, or it may stay silent.
-- **Timing:** 384 ticks a bar, 96 a beat, at the project's bpm. A pattern may hold notes past
-  its last bar; skip them. A scene's groups often differ in length: loop each on its own
-  length. That is the assumption, not proven on the EP-133.
-- **Events:** `decode_project` gives pad 1..12, tick, duration, note and velocity.
-- **Pad settings** are in each pad's `raw` record. `decode_pad_record` returns only the slot
-  and length, so extend it. Offsets, confirmed by comparing `session-08` to `session-12`
+- **Code:** `safety/playback.py` lists what can be played (`parts`) and collects the notes, pads
+  and WAVs (`playback`); `app/player.js` makes the sound; the controls are in `app/index.html`.
+- **Controls:** play or pause, previous, a menu, next. The menu holds each different scene once,
+  then the patterns with notes that are in no scene. It starts on the scene with the most notes
+  that can be heard. "(silent)" marks parts with nothing to hear, and a line says why.
+- **Timing:** 384 ticks a bar, 96 a beat. Notes past a pattern's last bar are skipped. Each group
+  loops on its own length: an assumption, not proven on the EP-133.
+- **Guesses to tune by ear, all in `player.js`:** level and velocity are linear with 100 as normal;
+  attack and release are (value/255) squared seconds; one-shot and legato pads cut their own last
+  note; the mute group works within one group; root note plays at original pitch. No pad with
+  an attack has its sound saved, so attack is unheard.
+- A stored length of 0 plays the whole sound. A pad at level 0 counts as silent: in Project 3
+  of 13 Sep that is 125 bass notes, so 487 of its 809 notes can be heard.
+- Behind other windows, page timers run once a second. Notes are planned 3 seconds ahead.
+- Checked muted in real windows on a copy of the library: all ten songs, scene steps, pause,
+  quick switching between projects. That shows sound comes out, not that it is right.
+- **Pad settings** are in each pad's `raw` record. `decode_pad_record` reads them.
+  Offsets, confirmed by comparing `session-08` to `session-12`
   before and after known edits (`docs/research/pad-params-proof.md`):
 
 | Byte | Setting |
@@ -59,25 +65,16 @@ Done when the owner recognizes a few projects by ear. Not started. No device nee
 | 23 | 0 one-shot, 1 key, 2 legato |
 | 24 | root note; probably the note that plays at original pitch |
 
-- Trim is in frames of the sound's own rate (44.1 kHz, 46.875 kHz or 22.05 kHz); the browser
-  resamples, so divide by the WAV's rate, not the context's.
-- One-shots ignore note length; key and legato sounds stop at it. Level curve, velocity
-  curve and the units of attack and release are not known: start simple, tune by ear.
 - **Many old projects are partly silent.** Notes whose sound is saved: Project 7 has 1 of
   376, Project 8 159 of 772, Project 9 274 of 1182; Project 1 of 29 Nov has all 58,
-  Project 2 62 of 63, Project 3 of 13 Sep 612 of 809. Tell the owner before they test, and
-  test with the last three. Say so on the page when a scene has nothing to play.
-- **Which scene first:** dex says the first with notes, but Project 2's scene 1 is a single
-  note. Suggest starting on the scene with the most notes that can be heard.
+  Project 2 62 of 63, Project 3 of 13 Sep 612 of 809. Test with
+  the last three.
 - **Left out:** effects, time-stretch, song mode, and Save and Load buttons (`l2vqwzmp`).
-- 99 scenes in Project 1 (29 Nov) and Project 6 (10 Sep) repeat the same patterns: show
-  each different scene once.
 
-## The Projects page (`i881uaho`): built, owner has not renamed anything yet
+## The Projects page (`i881uaho`): done
 
-The owner opened it on 2026-12-21 and the import ran on their real library: 18 added,
-backups unchanged. They have not said whether it works for them. Ask, then complete it.
-
+The owner confirmed on 2026-12-21 that it works, renaming and notes included. The import added
+18 versions to their real library and left the backups unchanged.
 
 - **Code:** `safety/saved_projects.py` lists, names and imports; `Api` has `songs`,
   `import_backups`, `rename` and `set_note`; the page is `app/index.html`.
@@ -140,13 +137,12 @@ How the app works, learned the hard way:
 - A question is not a go-ahead. "Is there anything to test first?" was a question.
 - Test on copies. `extract_kit` deletes the WAVs in the clip's `kit/` folder first.
 - Never run `create_backup` unless asked, and never overwrite the MASTER backup.
-- For the app, commit and update dex at sensible points without asking (2026-12-21). Do
-  not push. `.claude/` is untracked and not part of this work.
+- For the app, commit and update dex at sensible points without asking (2026-12-21), and push `feat/project-library`. `.claude/` is untracked and not part of this work.
 
 ## Checks
 
-600 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
+596 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
 seconds in six parts.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
-reconnects it. Branch: `feat/project-library`, not merged or pushed.
+reconnects it. Branch: `feat/project-library`, pushed, not merged.
