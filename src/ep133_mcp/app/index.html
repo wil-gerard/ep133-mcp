@@ -5,13 +5,41 @@
 <title>EP-133</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&display=swap">
 <style>
-:root{--bg:#1E222A;--dark:#171A21;--ink:#E6E7EB;--mute:#A2A8B6;--ok:#74C7B2;--accent:#E3BE62}
+:root{color-scheme:dark;--bg:#1E222A;--dark:#171A21;--ink:#E6E7EB;--mute:#A2A8B6;--panel:#2A2F39;--line:#363C48;--on:#363C49;--ok:#74C7B2;--accent:#E3BE62}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;display:flex;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.35 'Familjen Grotesk',sans-serif;cursor:default}
 nav{width:224px;flex:none;padding:24px 14px 18px;background:var(--dark)}
 h1{margin:0 0 14px 12px;font-size:20px;font-weight:600}
 .right{flex:1;min-width:0;display:flex;flex-direction:column}
-main{flex:1;min-height:0}
+button,input,select{font:inherit;color:inherit;border:0}
+button{padding:0;background:none;text-align:left;cursor:pointer}
+input::placeholder{color:var(--mute);opacity:1}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+*{scrollbar-color:#4A5161 transparent;scrollbar-width:thin}
+[hidden]{display:none!important}
+nav button{width:100%;height:36px;padding:0 12px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;font-weight:600;background:var(--on)}
+nav button span{font-weight:400;font-size:14px}
+main{flex:1;min-height:0;padding:24px 28px 20px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;align-items:center;gap:14px}
+h2{margin:0;font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.02em}
+.top span{margin-left:auto;color:var(--mute)}
+.search{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 18px;border-radius:22px;background:var(--panel)}
+.search:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.search input{flex:1;min-width:0;outline:0;background:none}
+.cards{flex:1;min-height:0;overflow:auto;padding:6px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;align-content:start}
+.cards p{grid-column:1/-1;margin:0;color:var(--mute)}
+.card{display:flex;flex-direction:column;gap:7px;min-width:0;border-radius:10px}
+.cover{width:100%;height:176px;padding:16px;border-radius:10px}
+.cover svg{display:block;width:100%;height:100%}
+.card[aria-pressed=true] .cover{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
+.name{display:flex;justify-content:space-between;gap:10px;width:100%;font-size:17px;font-weight:600}
+.name span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{margin-top:-6px;color:var(--mute);font-size:14px}
+.picked{flex:none;display:flex;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
+.picked input,.picked select{height:44px;padding:0 16px;border-radius:22px;background:var(--panel)}
+.picked select{appearance:none;-webkit-appearance:none;padding-right:36px;background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23A2A8B6' stroke-width='1.6'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 16px center}
+#name{width:240px;font-weight:600}
+#note{flex:1;min-width:0}
 .strip{flex:none;min-height:118px;padding:14px 24px 16px;display:flex;align-items:center;gap:14px;background:var(--dark)}
 .dot{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--mute)}
 .strip b{display:block;font-size:20px;font-weight:600}
@@ -21,9 +49,14 @@ main{flex:1;min-height:0}
 </style>
 </head>
 <body>
-<nav aria-label="App"><h1>EP-133</h1></nav>
+<nav aria-label="App"><h1>EP-133</h1><button aria-current="page">Projects<span id="count"></span></button></nav>
 <div class="right">
-<main></main>
+<main>
+<div class="top"><h2>Projects</h2><span id="status" role="status"></span></div>
+<label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg><input id="search" aria-label="Search names and notes" placeholder="Search names and notes" autocomplete="off" spellcheck="false"></label>
+<div class="cards"></div>
+<div class="picked" hidden><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"></div>
+</main>
 <section class="strip" aria-label="On the EP-133" role="status"><i class="dot"></i><div><b></b><span></span></div></section>
 </div>
 <script>
@@ -46,7 +79,163 @@ async function watch() {
   setTimeout(watch, 1000);
 }
 
-window.addEventListener('pywebviewready', watch);
+const $ = id => document.getElementById(id);
+const COVERS = [['#29304A','#8FA0E6'],['#40302B','#E88B66'],['#3A392A','#E3BE62'],['#263B38','#74C7B2'],
+  ['#35382A','#BFC76A'],['#2F333E','#C9CEDB'],['#3D2E38','#DB98BE'],['#2A3730','#8CC79A']];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const cards = document.querySelector('.cards');
+let songs = [], picked = null, loaded = false, edits = 0;   // picked: the id of one version
+
+const say = text => { $('status').textContent = text; };
+const songOf = id => songs.find(song => song.some(v => v.id === id));
+const versionOf = id => songOf(id)?.find(v => v.id === id);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function day(when) {
+  const d = new Date(when), year = d.getFullYear();
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year === new Date().getFullYear() ? '' : ' ' + year}`;
+}
+
+function element(tag, className, ...children) {
+  const e = document.createElement(tag);
+  e.className = className;
+  e.append(...children);
+  return e;
+}
+
+function picture(rows) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = svg.appendChild(document.createElementNS(svg.namespaceURI, 'path'));
+  svg.setAttribute('viewBox', '0 0 280 192');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('fill', 'currentColor');
+  path.setAttribute('d', rows.flatMap((steps, row) =>
+    steps.map(step => `M${step * 17.5 + 1} ${row * 48 + 1}h15.5v46h-15.5z`)).join(''));
+  return svg;
+}
+
+function card(song, v, colors) {
+  const cover = element('span', 'cover', picture(v.picture));
+  [cover.style.background, cover.style.color] = colors;
+  const facts = [day(v.saved_at), plural(v.sounds, 'sound')];
+  if (v.missing) facts.push(`${v.missing} missing`);
+  if (song.length > 1) facts.push(`${song.length} versions`);
+  const button = element('button', 'card', cover,
+    element('span', 'name', element('span', '', v.name), element('span', '', Math.round(v.bpm))),
+    element('span', 'meta', facts.join(', ')));
+  button.setAttribute('aria-pressed', song.some(o => o.id === picked));
+  button.onclick = () => pick(v.id);
+  return button;
+}
+
+function drawCards() {
+  const focused = [...cards.children].indexOf(document.activeElement);
+  const words = $('search').value.trim().toLowerCase();
+  const found = songs.flatMap((song, i) => {
+    const hits = song.filter(v => `${v.name}\n${v.note}`.toLowerCase().includes(words));
+    // Count colors from the oldest song, so a new save does not recolor the others.
+    return hits.length ? [card(song, hits.find(v => v.id === picked) ?? hits[0], COVERS[(songs.length - 1 - i) % 8])] : [];
+  });
+  cards.replaceChildren(...found);
+  if (loaded && !found.length) cards.append(element('p', '', songs.length ? 'Nothing matches your search.' : 'No saved projects yet.'));
+  if (focused >= 0) cards.children[focused]?.focus();
+  $('count').textContent = songs.length || '';
+}
+
+function drawPicked() {
+  const v = versionOf(picked), song = songOf(picked);
+  document.querySelector('.picked').hidden = !v;
+  if (!v) return;
+  if ($('name') !== document.activeElement) $('name').value = v.name;
+  if ($('note') !== document.activeElement) $('note').value = v.note;
+  $('version').hidden = song.length < 2;
+  $('version').replaceChildren(...song.map(o => {
+    const time = new Date(o.saved_at).toTimeString().slice(0, 5);
+    return new Option(`${day(o.saved_at)}, ${time}, project ${o.project}`, o.id, false, o.id === picked);
+  }));
+}
+
+function pick(id) {
+  picked = id;
+  drawCards();
+  drawPicked();
+}
+
+// Edits are saved one at a time and in order; only the latest text of a field still waiting is kept.
+const waiting = new Map();
+let saving = null;
+
+function save(field, ...call) {
+  edits++;
+  waiting.set(field, call);
+  saving ??= saveAll().finally(() => { saving = null; });
+}
+
+async function saveAll() {
+  while (waiting.size) {
+    const [field, [method, ...args]] = waiting.entries().next().value;
+    waiting.delete(field);
+    try {
+      await pywebview.api[method](...args);
+    } catch {
+      say('Your last change could not be saved.');
+    }
+  }
+}
+
+$('search').oninput = drawCards;
+$('version').onchange = e => pick(e.target.value);
+$('name').oninput = e => {
+  const name = e.target.value.trim(), song = songOf(picked);
+  if (!name) return;
+  song.forEach(v => { v.name = name; });
+  save('name ' + song[0].id, 'rename', song.map(v => v.id), name);
+  drawCards();
+};
+$('name').onblur = () => { $('name').value = versionOf(picked).name; };
+$('note').oninput = e => {
+  versionOf(picked).note = e.target.value;
+  save('note ' + picked, 'set_note', picked, e.target.value);
+};
+
+async function load() {
+  let before, answer;
+  do {
+    await saving;
+    before = edits;
+    answer = await pywebview.api.songs();
+  } while (before !== edits);       // typed meanwhile: what was read may be older than the page
+  // Redrawing under the pointer would swallow a click, so leave the cards alone when nothing changed.
+  if (loaded && JSON.stringify(answer.songs) === JSON.stringify(songs)) return answer.unreadable.length;
+  songs = answer.songs;
+  loaded = true;
+  if (!versionOf(picked)) picked = songs[0]?.[0].id ?? null;
+  drawCards();
+  drawPicked();
+  return answer.unreadable.length;
+}
+
+async function start() {
+  try {
+    await load();
+    say('Reading your old backups\u2026');
+    const { added, unreadable } = await pywebview.api.import_backups();
+    const broken = await load();
+    say([added && `Added ${plural(added, 'version')} from your backups`,
+      unreadable.length && `${plural(unreadable.length, 'backup')} could not be read`,
+      broken && `${plural(broken, 'saved project')} could not be read`].filter(Boolean).join('. '));
+  } catch {
+    say('Your projects could not be read. Quit and reopen this app.');
+  }
+}
+
+window.addEventListener('pywebviewready', () => {
+  watch();
+  start();
+  // Claude may have saved a project while the window was behind another.
+  window.addEventListener('focus', () => load().catch(() => {}));
+});
 </script>
 </body>
 </html>

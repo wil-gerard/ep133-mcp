@@ -5,13 +5,18 @@ from __future__ import annotations
 import fcntl
 import os
 import struct
+import threading
 
 from ..device.session import PORT_NAME, lock_path
+from ..safety import saved_projects
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
 
 
 class Api:
+    def __init__(self) -> None:
+        self._editing = threading.Lock()    # each page call runs on its own thread
+
     def connection(self) -> str:
         """'connected', 'busy' (another of our tools has it) or 'unplugged'. Never opens the device."""
         import mido
@@ -21,6 +26,24 @@ class Api:
                    for names in (mido.get_output_names(), mido.get_input_names())):
             return "unplugged"
         return "busy" if _in_use() else "connected"
+
+    def songs(self) -> dict:
+        """Every saved project, versions of one song together. Reads files only."""
+        return saved_projects.list_songs()
+
+    def import_backups(self) -> dict:
+        """Copy projects from the old backups that the library does not have yet."""
+        return saved_projects.import_backups()
+
+    def rename(self, saves: list[str], name: str) -> None:
+        """Name a song: every version of it gets the name."""
+        with self._editing:
+            for save in saves:
+                saved_projects.edit_save(save, name=name.strip())
+
+    def set_note(self, save: str, note: str) -> None:
+        with self._editing:
+            saved_projects.edit_save(save, note=note)
 
 
 def _in_use() -> bool:
