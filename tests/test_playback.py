@@ -1,88 +1,103 @@
-import base64
-import struct
+import threading
+import time
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from ep133_mcp.app.api import Api
-from ep133_mcp.protocol.decode import decode_pad_record
-from ep133_mcp.protocol.patterns import patch_scene
-from ep133_mcp.protocol.projects import pack_project
-from ep133_mcp.safety.errors import InvalidDestination
-from ep133_mcp.safety.saved_projects import import_backups, list_songs, play_save
-from test_pack_project import minimal_project
-from test_saved_projects import backup, note, wav
+from ep133_mcp.midi.playback import Playback, compile_pattern
+from ep133_mcp.safety.selection import ProjectSelector
+from ep133_mcp.safety.journal import Journal
+from ep133_mcp.safety.errors import VerificationFailed
 
 
-def pattern(*notes, bars=1):
-    return bytes([0, bars, len(notes), 0]) + b''.join(notes)
+def pattern():
+    return [{'group': 'A', 'index': 1, 'bars': 1, 'steps': {'1': 'x...o...........'}}]
 
 
-def pad_record(slot, start=0, length=0, level=100, pitch=0, pan=0, attack=0, release=255, mute=0, mode=0, root=60):
-    return (struct.pack('<BHBIIf', 0, slot, 0, start, length, 0)
-            + struct.pack('<BbbBBBBBB', level, pitch, pan, attack, release, 0, mute, mode, root) + bytes(2))
+def routing():
+    return [{'group': 'A', 'pad': 1, 'channel': 1, 'note': 36}]
 
 
-def saved(tmp_path, scenes, patterns, pads, sounds=(40,)):
-    """The library root and the id of one saved project made of these parts."""
-    files = minimal_project() | {f'pads/{k}': v for k, v in pads.items()}
-    del files['patterns/a01'], files['patterns/b03']
-    files |= {f'patterns/{k}': v for k, v in patterns.items()}
-    for number, indexes in scenes.items():
-        files['scenes'] = patch_scene(files['scenes'], number, dict(zip('ABCD', indexes)))
-    backup(tmp_path / 'backups/a.pak', {1: pack_project(files)}, sounds)
-    root = tmp_path / 'library'
-    assert import_backups(tmp_path / 'backups', root) == {'added': 1, 'unreadable': []}
-    return root, list_songs(root)['songs'][0][0]
+def test_compile_preserves_simultaneous_notes_and_soft_hits():
+    patterns = pattern()
+    patterns[0]['steps']['2'] = 'x...............'
+    routes = routing() + [{'group': 'A', 'pad': 2, 'channel': 1, 'note': 37}]
+    events, duration, pads = compile_pattern(patterns, routes, 120)
+    assert [(e[2], e[3]) for e in events if e[0] == 0] == [(1, 36), (1, 37)]
+    assert any(e[-1] == 60 for e in events)
+    assert duration == 2 and pads == [('A', 1), ('A', 2)]
 
 
-def test_pad_settings_are_read_from_their_places():
-    pad = decode_pad_record(pad_record(40, 1000, 99000, 75, -2, -8, 20, 15, 1, 2, 48))
-    assert {k: v for k, v in pad.items() if k != 'raw'} == {
-        'stored_slot': 40, 'trim_start': 1000, 'stored_length': 99000, 'level': 75, 'pitch': -2, 'pan': -8,
-        'attack': 20, 'release': 15, 'time_mode': 0, 'mute_group': True, 'play_mode': 'legato', 'root_note': 48}
+@pytest.mark.parametrize('bpm', [True, float('nan'), 0, 301])
+def test_invalid_timing_refused(bpm):
+    with pytest.raises(ValueError):
+        compile_pattern(pattern(), routing(), bpm)
 
 
-def test_scenes_are_shown_once_and_other_patterns_follow(tmp_path):
-    _, version = saved(
-        tmp_path, {1: (1, 1, 1, 1), 2: (1, 1, 1, 1), 3: (2, 1, 1, 1), 5: (9, 9, 9, 9)},
-        {'a01': pattern(note(0), note(96)), 'a02': pattern(note(0, pad=8)), 'a07': pattern(note(0)),
-         'a08': pattern(), 'b01': pattern()},
-        {'a/p07': pad_record(40), 'a/p08': pad_record(41)})
-    assert version['parts'] == [
-        {'name': 'Scene 1', 'patterns': [['A', 1]], 'notes': 2, 'heard': 2},
-        {'name': 'Scene 3', 'patterns': [['A', 2]], 'notes': 1, 'heard': 0},     # slot 41 is not in the save
-        {'name': 'Scene 5', 'patterns': [], 'notes': 0, 'heard': 0},
-        {'name': 'Pattern A 7', 'patterns': [['A', 7]], 'notes': 1, 'heard': 1}]
+def test_stop_releases_notes_and_allows_another_audition():
+    player = Playback()
+    sent = []
+    heard = threading.Event()
+    def send(channel, note, velocity, on):
+        sent.append((channel, note, velocity, on))
+        if on:
+            heard.set()
+    device = SimpleNamespace(send_midi_note=send)
+    lock = threading.RLock()
+    player.start(device, lock, [(0, 1, 1, 36, 100), (10, 0, 1, 36, 0)], 10, [])
+    assert heard.wait(1)
+    assert player.stop()['status'] == 'stopped'
+    assert sent[-1] == (1, 36, 0, False)
+    player.start(device, lock, [(0, 1, 1, 36, 100), (.01, 0, 1, 36, 0)], .02, [])
+    player._thread.join(1)
+    assert player.status()['status'] == 'finished'
 
 
-def test_a_pad_turned_down_to_zero_is_not_heard(tmp_path):
-    root, version = saved(tmp_path, {1: (1, 1, 1, 1)}, {'a01': pattern(note(0))}, {'a/p07': pad_record(40, level=0)})
-    assert version['parts'][0]['heard'] == 0
-    assert play_save(version['id'], root)['sounds'] == {}
+def test_send_failure_still_attempts_note_off():
+    player = Playback()
+    sent = []
+    def send(channel, note, velocity, on):
+        sent.append(on)
+        if on:
+            raise OSError('port gone')
+    player.start(SimpleNamespace(send_midi_note=send), threading.RLock(), [(0, 1, 1, 36, 100)], .01, [])
+    player._thread.join(1)
+    assert player.status()['status'] == 'failed' and sent == [True, False]
 
 
-def test_playback_holds_what_the_notes_need(tmp_path, monkeypatch):
-    root, version = saved(
-        tmp_path, {1: (1, 1, 1, 1)}, {'a01': pattern(note(96), note(0), note(384), note(0, pad=8))},
-        {'a/p07': pad_record(40, start=10, length=50, pitch=-3), 'a/p08': pad_record(41), 'b/p01': pad_record(42)},
-        (40, 42))
-    monkeypatch.setenv('EP133_LIBRARY_DIR', str(root))
-    out = Api().playback(version['id'])
-    assert out['bpm'] == 120
-    # The note at tick 384 is past the only bar.
-    assert out['patterns'] == [{'group': 'A', 'index': 1, 'ticks': 384, 'notes': [
-        [0, 7, 60, 100, 24], [0, 8, 60, 100, 24], [96, 7, 60, 100, 24]]}]
-    assert out['pads'] == {'A7': {
-        'slot': 40, 'start': 10 / 46875, 'length': 50 / 46875, 'level': 100, 'pitch': -3, 'pan': 0, 'attack': 0,
-        'release': 255, 'mute_group': False, 'play_mode': 'oneshot', 'root_note': 60}}
-    assert {slot: base64.b64decode(data) for slot, data in out['sounds'].items()} == {40: wav()}
+def test_stop_queued_playback_never_sends():
+    player = Playback()
+    d = SimpleNamespace(send_midi_note=Mock())
+    lock = threading.Lock()
+    with lock:
+        player.start(d, lock, [(0, 1, 1, 36, 100)], 1, [])
+        player._cancel.set()
+    player._thread.join(1)
+    assert player.status()['status'] == 'stopped'
+    d.send_midi_note.assert_not_called()
 
 
-def test_a_pad_without_a_length_plays_the_whole_sound(tmp_path):
-    root, version = saved(tmp_path, {1: (1, 1, 1, 1)}, {'a01': pattern(note(0))}, {'a/p07': pad_record(40)})
-    assert play_save(version['id'], root)['pads']['A7']['length'] == 100 / 46875
+def test_project_selection_confirms_journals_and_reads_back(tmp_path):
+    live = {'sku': 'TE032AS001', 'serial': 'test'}
+    b = SimpleNamespace(require_current=Mock(return_value=live), invalidate=Mock())
+    d = SimpleNamespace(begin_read=Mock(), active_project=Mock(return_value=3), set_metadata=Mock())
+    def write(node, fields):
+        assert node == 2000 and fields == {'active': 9000}
+        d.active_project.return_value = 7
+    d.set_metadata.side_effect = write
+    selector = ProjectSelector(b, Journal(tmp_path))
+    first = selector.select(7, 'backup', d)
+    d.set_metadata.assert_not_called()
+    out = selector.select(7, 'backup', d, first['confirm'])
+    assert out['status'] == 'selected' and out['previous_project'] == 3
+    assert selector.select(7, 'backup', d)['status'] == 'unchanged'
 
 
-def test_playing_stays_inside_the_library(tmp_path):
-    with pytest.raises(InvalidDestination):
-        play_save('../outside', tmp_path)
+def test_selection_ack_without_change_is_failure(tmp_path):
+    b = SimpleNamespace(require_current=Mock(return_value={'sku': 's', 'serial': 'x'}), invalidate=Mock())
+    d = SimpleNamespace(begin_read=Mock(), active_project=Mock(return_value=3), set_metadata=Mock())
+    selector = ProjectSelector(b, Journal(tmp_path))
+    first = selector.select(7, 'backup', d)
+    with pytest.raises(VerificationFailed):
+        selector.select(7, 'backup', d, first['confirm'])

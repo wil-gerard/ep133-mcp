@@ -141,7 +141,7 @@ How the app works, learned the hard way:
 
 ## Checks
 
-596 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
+606 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
 seconds in six parts.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
