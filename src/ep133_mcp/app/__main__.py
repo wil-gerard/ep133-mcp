@@ -13,7 +13,7 @@ def main() -> None:
     # threads that end at once, so without this the window never sees a change.
     mido.get_input_names()
     webview.create_window("EP-133", str(Path(__file__).with_name("index.html")), js_api=Api(),
-                          width=1440, height=900, min_size=(960, 600), background_color="#1E222A")
+                          width=1440, height=900, min_size=(1100, 700), background_color="#1E222A")
     webview.start()
 
 

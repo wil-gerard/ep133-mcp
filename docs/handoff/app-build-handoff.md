@@ -33,7 +33,7 @@ Done when the owner recognizes a few projects by ear. No device needed.
 
 - **Code:** `safety/playback.py` lists what can be played (`parts`) and collects the notes, pads
   and WAVs (`playback`); `app/player.js` makes the sound; the controls are in `app/index.html`.
-- **Controls:** play or pause, previous, a menu, next. The menu holds each different scene once,
+- **Controls:** play or pause, previous, a menu, next. Double-clicking a card plays it. The menu holds each different scene once,
   then the patterns with notes that are in no scene. It starts on the scene with the most notes
   that can be heard. "(silent)" marks parts with nothing to hear, and a line says why.
 - **Timing:** 384 ticks a bar, 96 a beat. Notes past a pattern's last bar are skipped. Each group
