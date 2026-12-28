@@ -5,6 +5,7 @@ import json
 import secrets
 import time
 import tarfile
+from dataclasses import replace
 
 from ..device import DeviceError
 from ..protocol.projects import stored_pads
@@ -54,7 +55,8 @@ class Installer:
         self.journal = journal
         self._confirmations = {}
 
-    def install(self, mapping, project, group, backup_id, device, confirm=None):
+    def install(self, mapping, project, group, backup_id, device, confirm=None, name=None):
+        """`name` is what the EP-133 calls the new sound; without it every upload is 'mcp_sample'."""
         if not mapping or len(mapping) > 12:
             raise InvalidDestination('Expected 1..12 pad/path entries', next_step='Provide a sample mapping.')
         for entry in mapping:
@@ -65,6 +67,8 @@ class Installer:
                 raise InvalidDestination('Sample path must be a string', next_step='Provide a local WAV path.')
         live = self.backups.require_current(backup_id, device)
         samples = [(entry['pad'], read_sample(entry['path'])) for entry in mapping]
+        if name:
+            samples = [(pad, replace(sample, name=name)) for pad, sample in samples]
         device.greet()
         device.begin_read()
         plan = prepare(samples, project, group, live, device.sample_root().free_space_in_bytes)

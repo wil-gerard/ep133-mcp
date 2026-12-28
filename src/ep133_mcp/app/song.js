@@ -310,22 +310,27 @@ async function find() {
   const answer = await songWork(() => pywebview.api.find_sounds(asked.from, section, asked.part, asked.start, asked.end, asked.words));
   if (!answer || pick !== found) return;        // another spot was picked meanwhile
   const target = await decode(answer.target);
-  const rows = await Promise.all(answer.matches.map(async (m, i) => matchRow(m, i, await decode(m.audio), asked)));
+  const rows = await Promise.all(answer.matches.map(async (m, i) => matchRow(m, i, await decode(m.audio), asked, m.audio)));
   if (pick !== found) return;
   const [, , some, none] = FROM[asked.from];
-  found[asked.from] = { rows: rows.length ? [matchRow(null, -1, target, asked), ...rows] : [], say: rows.length ? some(answer.searched) : none };
+  found[asked.from] = { rows: rows.length ? [matchRow(null, -1, target, asked, answer.target), ...rows] : [], say: rows.length ? some(answer.searched) : none };
   if (asked.from !== origin) return;
   chooseOrigin(origin);
   $('song-matches').lastChild?.scrollIntoView({ behavior: 'smooth', block: 'end' });
 }
 
-function matchRow(m, i, buffer, asked) {
+function matchRow(m, i, buffer, asked, audio) {
   const key = 'match ' + i, play = element('button', 'round');
   play.dataset.key = key;
   play.textContent = '\u25B6';
   play.setAttribute('aria-label', m ? `Play ${m.name}` : 'Play the sound from the song');
   play.onclick = () => toggle(key, () => sound(buffer, 0, buffer.duration, { key }));
-  if (!m) return element('div', 'match', play, element('div', '', element('b', '', 'From the song')));
+  const put = element('button', 'pill', 'Put on pad');
+  put.onclick = () => {
+    hush();
+    putOnPad({ name: m?.name ?? `${asked.part} ${asked.song}`, audio });
+  };
+  if (!m) return element('div', 'match', play, element('div', '', element('b', '', 'From the song')), put);
   const row = element('div', 'match', play, element('div', '', element('b', '', m.name), element('span', '', m.about)));
   const verdicts = [['Close', true], ['Not close', false]].map(([label, close]) => {
     const b = element('button', 'pill', label);
@@ -340,7 +345,7 @@ function matchRow(m, i, buffer, asked) {
     };
     return b;
   });
-  row.append(...verdicts);
+  row.append(...verdicts, put);
   return row;
 }
 
