@@ -68,7 +68,7 @@ a browser; the reasons are in the epic. "Page" in the tasks means a screen in it
 - Old projects point at slots that now hold other sounds. Loading one can make a
   pad play the wrong sound; `impact.sounds_not_in_file.uses_device_sound` lists
   them.
-- A `.ppak` loads only into the project number it was saved from.
+- With the MCP tools a `.ppak` loads only into the project number it was saved from; the app loads it into any.
 - `clear_pads` leaves patterns and scenes in place. Writing an empty project's
   bytes clears everything.
 - `set_active_project` works on hardware (5 to 2, 2026-12-21).

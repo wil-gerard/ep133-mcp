@@ -1,5 +1,6 @@
 import fcntl
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -69,7 +70,7 @@ def test_midi_is_first_asked_on_the_main_thread_before_the_window_runs(ports, mo
     from ep133_mcp.app.__main__ import main
     asked, asked_before_start = [], []
     monkeypatch.setattr(mido, 'get_input_names', lambda: asked.append(threading.current_thread()) or [])
-    monkeypatch.setattr(webview, 'create_window', lambda *a, **k: None)
+    monkeypatch.setattr(webview, 'create_window', lambda *a, **k: MagicMock())
     monkeypatch.setattr(webview, 'start', lambda: asked_before_start.extend(asked))
     main()
     assert asked_before_start[:1] == [threading.main_thread()]
@@ -92,3 +93,96 @@ def test_restarts_only_for_changed_code_that_loads(monkeypatch):
     assert api.restart_if_changed(False) and not restarts           # a project is playing
     api.restart_if_changed(True)
     assert len(restarts) == 1
+
+
+# ---- save and load ------------------------------------------------------------------------
+
+@pytest.fixture
+def ep(ports, monkeypatch, tmp_path):
+    """The app with a pretend EP-133: project 7 plays the sound in slot 40, project 3 is open."""
+    from contextlib import nullcontext
+
+    from ep133_mcp.app import api as module
+    from test_project_library import device
+    d = device()
+    monkeypatch.setenv('EP133_LIBRARY_DIR', str(tmp_path / 'library'))
+    monkeypatch.setenv('EP133_JOURNAL_DIR', str(tmp_path / 'state/journal'))
+    monkeypatch.setattr(module, 'DeviceSession', lambda: nullcontext(d))
+    return Api(), d
+
+
+def test_save_then_load_into_another_number(ep):
+    api, d = ep
+    saved = api.save_from_ep(7, 'Night drive')
+    assert (saved['name'], saved['missing']) == ('Night drive', 0)
+    before = d.tars[5]
+    asked = api.load_to_ep(saved['id'], 5)
+    assert asked['confirm'] and (asked['silent'], asked['different']) == (0, 0)
+    assert d.tars[5] == before                      # asking writes nothing
+    assert api.load_to_ep(saved['id'], 5, asked['confirm']) == {'loaded': True}
+    assert d.tars[5] == d.tars[7]
+
+
+def test_load_says_which_sounds_the_save_lacks(ep):
+    api, d = ep
+    d.slots.discard(40)
+    saved = api.save_from_ep(7, '')
+    assert saved['missing'] == 1
+    assert api.load_to_ep(saved['id'], 5)['silent'] == 1
+    d.upload_sample(40, 'something else', bytes(10))
+    assert api.load_to_ep(saved['id'], 5)['different'] == 1
+
+
+def test_open_project_is_not_replaced(ep):
+    api, d = ep
+    saved = api.save_from_ep(7, '')
+    assert 'Project 3 is open' in api.load_to_ep(saved['id'], 3)['problem']
+
+
+def test_unplugged_and_busy_are_said_plainly(ep, ports):
+    api, d = ep
+    from ep133_mcp.app import api as module
+    from ep133_mcp.device import DeviceUnavailable
+
+    def taken():
+        raise DeviceUnavailable('held')
+    module.DeviceSession = taken                    # the fixture puts the real one back
+    assert api.save_from_ep(7, '')['problem'] == module.BUSY
+    ports[:] = [[], []]
+    assert api.save_from_ep(7, '')['problem'] == module.UNPLUGGED
+
+
+def test_unplugged_while_sending_sounds_leaves_the_project(ep, ports):
+    api, d = ep
+    from ep133_mcp.device import DeviceTimeout
+    saved = api.save_from_ep(7, '')
+    d.slots.discard(40)
+    asked, before = api.load_to_ep(saved['id'], 5), d.tars[5]
+
+    def pulled(*a, **k):
+        ports[:] = [[], []]
+        raise DeviceTimeout('no response')
+    d.upload_sample = pulled
+    problem = api.load_to_ep(saved['id'], 5, asked['confirm'])['problem']
+    assert 'came unplugged' in problem and 'was not changed' in problem and d.tars[5] == before
+
+
+def test_no_restart_and_no_second_job_while_working(ep, monkeypatch):
+    api, d = ep
+    from types import SimpleNamespace
+
+    from ep133_mcp.app import api as module
+    seen, restarts = [], []
+    monkeypatch.setattr(module.os, 'execv', lambda *a: restarts.append(a))
+    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=0))
+    read = d.slot_pcm
+
+    def during(slot):
+        api._code = {'old': 1}
+        seen.append((api.connection(), api.restart_if_changed(True), api.progress()['text'],
+                     'already' in api.save_from_ep(7, '')['problem']))
+        return read(slot)
+    d.slot_pcm = during
+    assert 'id' in api.save_from_ep(7, '')
+    assert seen == [('working', False, 'Reading sounds, 1 of 1', True)] and not restarts
+    assert api.connection() == 'connected'

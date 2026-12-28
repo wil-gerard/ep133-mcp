@@ -92,7 +92,8 @@ def store(root, title, note, project, tar, sounds, listing, missing, meta, when)
     return folder, info
 
 
-def save_project(device, project, name='', note='', root=None):
+def save_project(device, project, name='', note='', root=None, progress=lambda done, total: None):
+    """progress(done, total) is called before each sound and after the last."""
     if type(project) is not int or not 1 <= project <= 9:
         raise InvalidDestination('project must be 1..9', observed=project, next_step='Pick the project to save.')
     root = Path(root).expanduser() if root else library_root()
@@ -102,7 +103,9 @@ def save_project(device, project, name='', note='', root=None):
     tar = device.project_tar(project)
     device.begin_read()
     sounds, listing, missing, reused = {}, [], [], 0
-    for slot in sorted(references({project: tar})):
+    slots = sorted(references({project: tar}))
+    for done, slot in enumerate(slots):
+        progress(done, len(slots))
         if not 1 <= slot <= 999 or not device.slot_exists(slot):
             missing.append(slot)
             continue
@@ -121,6 +124,7 @@ def save_project(device, project, name='', note='', root=None):
         sounds[f'/sounds/{slot:03d} {entry_name}.wav'] = wav
         listing.append({'slot': slot, 'name': meta.get('name'), 'crc': meta['crc'], 'bytes': len(pcm),
                         'metadata': meta})
+    progress(len(slots), len(slots))
     title = name.strip() or f'Project {project}'
     folder, info = store(root, title, note, project, tar, sounds, listing, missing, meta_json(greeting, started), started)
     return {'status': 'saved', 'path': str(folder / PPAK), 'project': project, 'name': title, 'bpm': info['bpm'],

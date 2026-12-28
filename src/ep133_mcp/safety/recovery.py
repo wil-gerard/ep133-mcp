@@ -168,12 +168,15 @@ def sound_impact(plan, live):
     } for e in plan]
 
 
-def upload_sounds(plan, device, journal, record):
+def upload_sounds(plan, device, journal, record, progress=None):
     """Persist each attempted write; stop on an occupied slot, rejection or a read-back mismatch.
 
     The caller's preflight snapshot stands for the whole load, as it does for a kit install: the owner
-    is the only writer, so per sound only the slot itself and the device's CRC and metadata are checked."""
-    for sample, entry in zip(plan, record['sounds']):
+    is the only writer, so per sound only the slot itself and the device's CRC and metadata are checked.
+    progress(done, total) is called before each sound and after the last."""
+    progress = progress or (lambda done, total: None)
+    for done, (sample, entry) in enumerate(zip(plan, record['sounds'])):
+        progress(done, len(plan))
         slot = sample['slot']
         device.begin_read()
         if sample['action'] == 'reuse':
@@ -200,6 +203,7 @@ def upload_sounds(plan, device, journal, record):
                                      next_step='Inspect the slot and journal; project was not imported.')
         entry['status'] = 'restored'
         journal.save(record)
+    progress(len(plan), len(plan))
 
 
 class Restorer:

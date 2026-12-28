@@ -47,7 +47,7 @@ from .midi.playback import Playback, compile_pattern
 from .safety.selection import ProjectSelector
 from .safety.project_library import save_project as _save_project
 from .safety.recovery import Restorer
-from .safety.journal import Journal
+from .safety.journal import Journal, journal_root
 from .safety.params import ParamWriter
 from .safety.preflight import validate_destination
 
@@ -82,8 +82,7 @@ _operation_lock = threading.RLock()
 _BACKUP_REQUIRED = os.environ.get("EP133_REQUIRE_BACKUP", "1").strip() != "0"
 _backups = BackupRegistry(float(os.environ.get("EP133_BACKUP_MAX_AGE_SECONDS", "86400")),
                           required=_BACKUP_REQUIRED)
-_journal = Journal(os.environ.get(
-    "EP133_JOURNAL_DIR", str(Path.home() / ".local/state/ep133-mcp/journal")))
+_journal = Journal(journal_root())
 _installer = Installer(_backups, _journal)
 # EP133_CONFIRM_DELETES=0 is the owner's choice: delete_samples deletes on the first call.
 _CONFIRM_DELETES = os.environ.get("EP133_CONFIRM_DELETES", "1").strip() != "0"

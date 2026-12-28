@@ -9,6 +9,10 @@ import uuid
 from .errors import JournalError
 
 
+def journal_root():
+    return Path(os.environ.get('EP133_JOURNAL_DIR', '~/.local/state/ep133-mcp/journal')).expanduser()
+
+
 class Journal:
     def __init__(self, directory):
         self.directory = Path(directory).expanduser()

@@ -64,8 +64,10 @@ def _sound_slots(sounds: dict[str, bytes]) -> dict[int, dict]:
     return out
 
 
-def inspect_ppak(path: str | Path, project: int) -> dict:
-    """Everything about the file that needs no device: format, flavour, project, pads, sounds."""
+def inspect_ppak(path: str | Path, project: int, any_number: bool = False) -> dict:
+    """Everything about the file that needs no device: format, flavour, project, pads, sounds.
+
+    any_number accepts a file saved from another project number; nothing in a project names its own."""
     path = Path(path).expanduser()
     if type(project) is not int or not 1 <= project <= 9:
         raise InvalidDestination("project must be 1..9", observed=project, next_step="Pick the target project.")
@@ -83,10 +85,11 @@ def inspect_ppak(path: str | Path, project: int) -> dict:
     problems = []
     if meta.get("pak_type") != "project":
         problems.append(f"pak_type is {meta.get('pak_type')!r}, not 'project' (a full backup is not an import file)")
-    if sorted(projects) != [project]:
+    source = next(iter(projects)) if any_number and len(projects) == 1 else project
+    if sorted(projects) != [source]:
         problems.append(f"file holds project(s) {sorted(projects)}, not P{project:02d} - Sample Tool asks for "
                         "the number and does not read it from the file")
-    tar = projects.get(project)
+    tar = projects.get(source)
     summary = None
     if tar is not None:
         try:
@@ -108,7 +111,7 @@ def inspect_ppak(path: str | Path, project: int) -> dict:
         problems.append("project references slots outside 1..999")
     out = {
         "source_sha256": hashlib.sha256(raw).hexdigest(),
-        "path": str(path), "project": project, "entry": project_entry(project), "bytes": path.stat().st_size,
+        "path": str(path), "project": project, "source_project": source, "entry": project_entry(project), "bytes": path.stat().st_size,
         "meta": {k: meta.get(k) for k in ("pak_type", "device_sku", "device_version", "pak_release", "generated_at")},
         "tar_bytes": len(tar) if tar is not None else None,
         "referenced_slots": referenced, "included_sounds": included, "problems": problems,
@@ -129,9 +132,10 @@ def inspect_ppak(path: str | Path, project: int) -> dict:
     return out
 
 
-def check_ppak(path: str | Path, project: int, device, slot_map=None, allow_missing_sounds=False, live=None) -> dict:
+def check_ppak(path: str | Path, project: int, device, slot_map=None, allow_missing_sounds=False, live=None,
+               any_number=False) -> dict:
     """inspect_ppak plus what the device says: active project, slot presence, what would be replaced."""
-    report = inspect_ppak(path, project)
+    report = inspect_ppak(path, project, any_number)
     greeting = device.greet()
     device.begin_read()
     active = device.active_project()
@@ -201,9 +205,9 @@ class Importer:
         self._confirmations = {}
 
     def import_ppak(self, path, project, backup_id, device, confirm=None, slot_map=None,
-                    allow_missing_sounds=False):
+                    allow_missing_sounds=False, any_number=False, progress=None):
         live = self.backups.require_current(backup_id, device)
-        report = check_ppak(path, project, device, slot_map, allow_missing_sounds, live)
+        report = check_ppak(path, project, device, slot_map, allow_missing_sounds, live, any_number)
         if report["problems"]:
             raise InvalidDestination("check_ppak found problems; nothing written", observed=report["problems"],
                                      next_step="Fix the file or pick another project, then retry.")
@@ -214,7 +218,7 @@ class Importer:
         _, projects, sounds = read_pak(raw)
         # Pin the slots check_ppak chose, so the plan is the one reported.
         plan = plan_sounds(sounds, device, {str(e["source_slot"]): e["slot"] for e in report.get("sound_plan", [])})
-        tar = projects[project]
+        tar = projects[report["source_project"]]
         if any(e["source_slot"] != e["slot"] for e in plan):
             files = unpack_project(tar)
             mapping = {e["source_slot"]: e["slot"] for e in plan}
@@ -279,7 +283,7 @@ class Importer:
         self.journal.save(record)
         self.backups.invalidate()
         try:
-            upload_sounds(plan, device, self.journal, record)
+            upload_sounds(plan, device, self.journal, record, progress)
             device.begin_read()
             if device.active_project() == project or device.project_tar(project) != prior:
                 raise VerificationFailed("Target project changed during sample upload", next_step="Inspect the journal and take a fresh backup.")

@@ -43,6 +43,23 @@ h2{margin:0;font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.02em
 #silent,#factory{flex-basis:100%;margin:0}
 #silent{color:var(--accent)}
 #factory{color:var(--mute)}
+.pill{height:44px;padding:0 18px;border-radius:22px;white-space:nowrap;font-weight:600;background:var(--panel)}
+.pill.light{height:40px;background:var(--ink);color:var(--bg)}
+.pill.go{background:var(--accent);color:#1B1E25}
+dialog{width:480px;padding:26px 28px 24px;border:0;border-radius:14px;background:var(--panel);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(10,12,16,.6)}
+dialog form{display:flex;flex-direction:column;gap:16px}
+dialog h3{margin:0;font-size:22px;line-height:1.2;font-weight:600;overflow-wrap:anywhere}
+dialog p{margin:0 0 8px;overflow-wrap:anywhere}
+dialog p:last-child{margin:0}
+dialog input{height:44px;padding:0 16px;border-radius:22px;background:var(--bg)}
+dialog progress{width:100%;height:8px;accent-color:var(--accent)}
+dialog .buttons{display:flex;justify-content:flex-end;gap:10px}
+dialog .pill{background:var(--on)}
+dialog .pill.go{background:var(--accent)}
+.slots{width:268px;flex:none;display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px}
+.slots button{height:36px;text-align:center;border-radius:8px;font-weight:600;background:var(--panel)}
+.slots button[aria-pressed=true]{background:var(--ink);color:#1B1E25}
 .player{display:flex;align-items:center;gap:6px}
 .player button{width:34px;height:34px;border-radius:17px;text-align:center;background:var(--on)}
 .player #play{width:44px;height:44px;margin-right:6px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#1B1E25}
@@ -53,24 +70,26 @@ h2{margin:0;font-size:30px;line-height:1.1;font-weight:600;letter-spacing:-.02em
 .strip b{display:block;font-size:20px;font-weight:600}
 .strip span{color:var(--mute)}
 [data-state=connected] .dot{background:var(--ok);border-color:var(--ok)}
-[data-state=busy] .dot{background:var(--accent);border-color:var(--accent)}
+[data-state=busy] .dot,[data-state=working] .dot{background:var(--accent);border-color:var(--accent)}
 </style>
 </head>
 <body>
 <nav aria-label="App"><h1>EP-133</h1><button aria-current="page">Projects<span id="count"></span></button></nav>
 <div class="right">
 <main>
-<div class="top"><h2>Projects</h2><span id="status" role="status"></span></div>
+<div class="top"><h2>Projects</h2><span id="status" role="status"></span><button id="save" class="pill light"></button></div>
 <label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg><input id="search" aria-label="Search names and notes" placeholder="Search names and notes" autocomplete="off" spellcheck="false"></label>
 <div class="cards"></div>
-<div class="picked" hidden><p id="silent" role="status" hidden></p><p id="factory" hidden></p><div class="player"><button id="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor"/></svg></button><button id="back" aria-label="Previous scene">&#8592;</button><select id="part" aria-label="Scene or pattern"></select><button id="forward" aria-label="Next scene">&#8594;</button></div><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"></div>
+<div class="picked" hidden><p id="silent" role="status" hidden></p><p id="factory" hidden></p><div class="player"><button id="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor"/></svg></button><button id="back" aria-label="Previous scene">&#8592;</button><select id="part" aria-label="Scene or pattern"></select><button id="forward" aria-label="Next scene">&#8594;</button></div><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"><button id="load" class="pill go"></button></div>
 </main>
-<section class="strip" aria-label="On the EP-133" role="status"><i class="dot"></i><div><b></b><span></span></div></section>
+<section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div></section>
 </div>
+<dialog id="ask" aria-labelledby="ask-title"><form><h3 id="ask-title"></h3><div id="ask-text" role="status"></div><progress id="ask-bar" aria-label="Progress"></progress><input id="ask-name" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false"><div class="buttons"><button type="button" id="ask-close" class="pill"></button><button id="ask-go" class="pill go"></button></div></form></dialog>
 <script src="player.js"></script>
 <script>
 const WORDS = {
   connected: ['Connected', 'Your EP-133 is ready.'],
+  working: ['Working', 'Saving or loading. Keep your EP-133 connected.'],
   busy: ['Busy', 'Claude or another tool is using your EP-133.'],
   unplugged: ['Unplugged', 'Connect your EP-133 by USB and switch it on.'],
   unknown: ["Can't check", 'Quit and reopen this app to try again.'],
@@ -86,7 +105,7 @@ function show(state) {
 async function watch() {
   show(await pywebview.api.connection().catch(() => 'unknown'));
   // Only in front: a restart brings the window forward.
-  if (document.hasFocus() && await pywebview.api.restart_if_changed(!playing && !saving).catch(() => false))
+  if (document.hasFocus() && await pywebview.api.restart_if_changed(!playing && !saving && !$('ask').open).catch(() => false) && playing)
     say('A new version is ready. It opens when you pause.');
   setTimeout(watch, 1000);
 }
@@ -284,6 +303,112 @@ async function saveAll() {
   }
 }
 
+// Save and load. One dialog asks, shows progress and tells how it went.
+let slot = 1, working = false, go = null;
+
+function chooseSlot(n) {
+  slot = n;
+  [...document.querySelector('.slots').children].forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n));
+  $('save').textContent = `Save project ${n} from EP`;
+  $('load').textContent = `Load into project ${n}`;
+}
+
+document.querySelector('.slots').append(...Array.from({ length: 9 }, (_, i) => {
+  const button = element('button', '', String(i + 1));
+  button.setAttribute('aria-label', `Project ${i + 1}`);
+  button.onclick = () => chooseSlot(i + 1);
+  return button;
+}));
+chooseSlot(slot);
+
+function ask(title, lines, action, run, naming = false) {
+  $('ask-title').textContent = title;
+  $('ask-text').replaceChildren(...lines.map(line => element('p', '', line)));
+  $('ask-bar').hidden = true;
+  $('ask-name').hidden = !naming;
+  $('ask-close').hidden = false;
+  $('ask-close').textContent = action ? 'Cancel' : 'Close';
+  $('ask-go').hidden = !action;
+  $('ask-go').textContent = action;
+  go = run;
+  if (!$('ask').open) $('ask').showModal();
+  $(naming ? 'ask-name' : 'ask-close').focus();       // so that Enter alone never replaces a project
+}
+
+// Show progress until the EP-133 is done; the answer always comes back, as {problem} when it failed.
+async function work(title, call) {
+  ask(title, ['Connecting\u2026']);
+  working = true;
+  for (const id of ['ask-close', 'ask-go']) $(id).hidden = true;
+  $('ask-bar').hidden = false;
+  $('ask-bar').removeAttribute('value');
+  const timer = setInterval(async () => {
+    const step = await pywebview.api.progress().catch(() => null);
+    if (!working || !step?.text) return;
+    $('ask-text').firstChild.textContent = step.text;
+    if (step.total) [$('ask-bar').max, $('ask-bar').value] = [step.total, step.done];
+    else $('ask-bar').removeAttribute('value');
+  }, 300);
+  try {
+    return await call();
+  } catch {
+    return { problem: 'Something went wrong in this app. Quit and reopen it, then check your EP-133.' };
+  } finally {
+    working = false;
+    clearInterval(timer);
+  }
+}
+
+function saveFromEp() {
+  const project = slot, title = `Save project ${project} from your EP-133`;
+  const run = async () => {
+    const answer = await work(title, () => pywebview.api.save_from_ep(project, $('ask-name').value));
+    if (answer.problem) return ask(title, [answer.problem], 'Try again', run, true);
+    $('ask').close();
+    $('search').value = '';
+    await load().catch(() => {});
+    if (versionOf(answer.id)) pick(answer.id);
+    cards.scrollTop = 0;
+    say(`Saved ${answer.name}.` + (answer.missing ? ` ${plural(answer.missing, 'sound')} it uses ${answer.missing === 1 ? 'was' : 'were'} not on your EP-133.` : ''));
+  };
+  $('ask-name').value = '';
+  ask(title, ['This only reads from your EP-133.'], 'Save', run, true);
+}
+
+function changes(answer, project) {
+  const now = answer.replaces, lines = [];
+  if (now.unreadable) lines.push(`This replaces project ${project} on your EP-133. The app cannot tell what is in it.`);
+  else if (now.pads_assigned || now.events)
+    lines.push(`This replaces project ${project} on your EP-133, which has ${plural(now.pads_assigned, 'pad')} with sounds, ${plural(now.patterns, 'pattern')} and ${plural(now.events, 'note')}. Save it first if you want to keep it.`);
+  else lines.push(`Project ${project} on your EP-133 is empty.`);
+  if (answer.silent) lines.push(`${plural(answer.silent, 'sound')} will be silent: not in this save and not on your EP-133.`);
+  if (answer.different) lines.push(`${plural(answer.different, 'sound')} may be wrong: not in this save, so those pads play whatever is in that place on your EP-133 now.`);
+  if (answer.silent || answer.different) lines.push('Factory sounds that this app fills in are not loaded.');
+  return lines;
+}
+
+function loadToEp() {
+  const v = versionOf(picked), project = slot, title = `Load ${v.name} into project ${project}`;
+  const run = async confirm => {
+    const answer = await work(title, () => pywebview.api.load_to_ep(v.id, project, confirm ?? null));
+    if (answer.problem) return ask(title, [answer.problem], 'Try again', () => run());
+    if (answer.loaded) return ask(`${v.name} is now project ${project}`, ['The app read it back from your EP-133 and it matches.']);
+    const lines = changes(answer, project);
+    if (confirm) lines.unshift('Too much time passed or your EP-133 changed, so please check again.');
+    const empty = !answer.replaces.unreadable && !answer.replaces.pads_assigned && !answer.replaces.events;
+    ask(title, lines, empty ? 'Load' : `Replace project ${project}`, () => run(answer.confirm));
+  };
+  run();
+}
+
+$('save').onclick = saveFromEp;
+$('load').onclick = loadToEp;
+$('ask-close').onclick = () => $('ask').close();
+$('ask').oncancel = e => { if (working) e.preventDefault(); };
+$('ask').onsubmit = e => {
+  e.preventDefault();
+  if (!working) go?.();
+};
 $('play').onclick = () => (playing ? pause() : play());
 $('part').onchange = e => choosePart(Number(e.target.value));
 $('back').onclick = () => choosePart(partOf(versionOf(picked)) - 1);

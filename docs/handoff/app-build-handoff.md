@@ -24,32 +24,28 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 `dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
 and the owner is happy enough to move on; leave it open until they say they recognize a few
-projects. **Start with `l2vqwzmp` (save and load buttons), below.** Then
+projects. `l2vqwzmp` (save and load buttons) is built and needs the owner's try on the real EP-133. Then
 `u6d0drom` (make room) and `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Next: save and load buttons (`l2vqwzmp`)
+## Save and load buttons (`l2vqwzmp`): built, waiting for the owner's try
 
-"Save from EP" (pick a project, name it) and "Load to EP" (pick where it goes, see what it replaces,
-confirm). The layout is in the approved `E3Projects` screen. Read the task in dex and
-[project-library-mvp.md](project-library-mvp.md), above all "Learned the hard way" and "Device rules".
+Done when the owner has done one save and one load from the page on their real EP-133. Until then
+it has run only against a pretend one. Agree with the owner which project a test load may replace.
 
-- **Already built and proven on the EP-133:** `save_project` in `safety/project_library.py`, and
-  `Importer.import_ppak` with `allow_missing_sounds=True`. The MCP tools in `server.py` show how
-  each is called.
-- **To build:** `Api` methods for both, progress (neither reports any; a save took 31 s and a load
-  about 90 s), and plain messages for unplugged, busy, and a chosen project that is open on the EP.
-- **To decide with the owner:** a save loads only into the project number it came from. Another
-  number needs new code.
-- **Watch out:**
-  - A pad whose sound is not in the save plays whatever is in that slot now
-    (`impact.sounds_not_in_file.uses_device_sound`). Say so before loading.
-  - Factory sounds are only borrowed for playing in the app. They are not in the save and are not
-    loaded to the EP.
-  - The app must not restart itself in the middle of a save or load: `Api.restart_if_changed` runs
-    every second from the page, so hold it off until the device work ends.
-  - A load overwrites a project. Test loads only on a project the owner agrees to lose, and read
-    the device first: backups do not show what is on it now.
+- **On the page:** the numbers 1 to 9 in the bottom strip choose the project for both buttons. One
+  dialog asks, shows progress and says how it went.
+- **Any number (owner's choice, 2026-12-28):** a save loads into any project number:
+  `import_ppak(any_number=True)`. Only the app uses it; the MCP tools still want the number it was
+  saved from. Loading into another number is not yet proven on the EP-133 by our own loader.
+- **Code:** `Api.save_from_ep`, `load_to_ep` (without `confirm` it only checks) and `progress`, which
+  the page asks for every 0.3 s. Every failure comes back as `{'problem': plain words}`.
+- **While working:** `Api._working` is held, so the app does not restart, close, quit or start a second
+  save or load. The strip says Working.
+- **Before a load** the app needs no backup; it keeps a private copy of the replaced project.
+  `undo_last_import` puts it back; the page has no undo button.
+- **The EP-133's open project** cannot be replaced; the owner opens another one on it first.
+- All 19 saves in the library load into project 5 of a pretend EP-133 with room for them.
 
 ## Playing a saved project (`qvox5lkq`): built
 
@@ -110,7 +106,7 @@ Done when the owner recognizes a few projects by ear. No device needed.
   is all the way down. The range, 5 semitones each way, is a guess: it makes that loop last 3.93 s
   in two bars of 3.90 s, and the owner said it sounds about right.
 - **Time-stretch:** `stretch` in `player.js` keeps the pitch and changes the length.
-- **Left out:** the other fader functions (filters, attack, release, pan and so on), effects, song mode, and Save and Load buttons (`l2vqwzmp`).
+- **Left out:** the other fader functions (filters, attack, release, pan and so on), effects and song mode.
 
 ## The Projects page (`i881uaho`): done
 
@@ -194,7 +190,7 @@ under a second: `uv run --no-sync python -m pytest -q tests/test_app.py tests/te
 tests/test_saved_projects.py tests/test_project_library.py tests/test_decode.py`.
 Run the whole suite once, in one plain run of about a minute, before merging to `main` or after
 changing shared code (`protocol/`, `device/`, code that writes to the EP-133). Most of that minute is
-song analysis and drum matching. 610 passed on 2026-12-28.
+song analysis and drum matching. 616 passed on 2026-12-28.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, pushed, not merged.

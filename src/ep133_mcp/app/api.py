@@ -3,32 +3,49 @@
 from __future__ import annotations
 
 import fcntl
+import logging
 import os
 import struct
 import subprocess
 import sys
+import tarfile
 import threading
+import wave
+import zipfile
 from pathlib import Path
 
-from ..device.session import PORT_NAME, lock_path
+from ..device import DeviceError, DeviceSession
+from ..device.session import PORT_NAME, DeviceTimeout, DeviceUnavailable, lock_path
 from ..safety import saved_projects
+from ..safety.backup import BackupRegistry
+from ..safety.errors import JournalError
+from ..safety.import_project import Importer
+from ..safety.journal import Journal, journal_root
+from ..safety.project_library import save_project
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
+_log = logging.getLogger(__name__)
+
+UNPLUGGED = 'Your EP-133 is unplugged. Connect it by USB, switch it on and try again.'
+BUSY = 'Claude or another tool is using your EP-133. Try again when it is done.'
 
 
 class Api:
     def __init__(self) -> None:
         self._editing = threading.Lock()    # each page call runs on its own thread
+        self._working = threading.Lock()    # held for a whole save or load
+        self._step = {'text': '', 'done': 0, 'total': 0}
+        # No backup is needed: a load asks first and keeps a private copy of the project it replaces.
+        self._importer = Importer(BackupRegistry(required=False), Journal(journal_root()))
         self._code = self._broken = _code()
 
     def connection(self) -> str:
-        """'connected', 'busy' (another of our tools has it) or 'unplugged'. Never opens the device."""
-        import mido
-
-        # A port that is being removed is briefly listed with no name.
-        if not all(any(PORT_NAME in (name or "") for name in names)
-                   for names in (mido.get_output_names(), mido.get_input_names())):
+        """'connected', 'working' (this app is saving or loading), 'busy' (another of our tools has it)
+        or 'unplugged'. Never opens the device."""
+        if not _plugged_in():
             return "unplugged"
+        if self._working.locked():
+            return "working"
         return "busy" if _in_use() else "connected"
 
     def restart_if_changed(self, now: bool) -> bool:
@@ -41,8 +58,13 @@ class Api:
         if subprocess.run([sys.executable, "-c", "import ep133_mcp.app.__main__"], capture_output=True).returncode:
             self._broken = code             # do not try the same files again
             return False
-        with self._editing:
-            os.execv(sys.executable, [sys.executable, "-m", "ep133_mcp.app"])
+        if not self._working.acquire(blocking=False):
+            return False                    # never in the middle of a save or load
+        try:
+            with self._editing:
+                os.execv(sys.executable, [sys.executable, "-m", "ep133_mcp.app"])
+        finally:
+            self._working.release()
 
     def songs(self) -> dict:
         """Every saved project, versions of one song together. Reads files only."""
@@ -66,11 +88,111 @@ class Api:
         with self._editing:
             saved_projects.edit_save(save, note=note)
 
+    def progress(self) -> dict:
+        """What the save or load is doing now: {'text', 'done', 'total'}; total 0 when it cannot be counted."""
+        return self._step
+
+    def save_from_ep(self, project: int, name: str) -> dict:
+        """Save one project from the EP-133: {'id', 'name', 'missing'} or {'problem'}. Only reads the device."""
+        def work(device):
+            self._show('Reading the project\u2026')
+            saved = save_project(device, project, name, progress=self._count('Reading sounds', 'Saving\u2026'))
+            return {'id': Path(saved['path']).parent.name, 'name': saved['name'], 'missing': len(saved['missing_slots'])}
+        return self._on_device(work)
+
+    def load_to_ep(self, save: str, project: int, confirm: str | None = None) -> dict:
+        """Load a save into any project number. Without `confirm`, write nothing and say what would change.
+
+        {'confirm', 'replaces', 'silent', 'different'}, {'loaded': True} or {'problem'}. A confirm that is
+        too old, or for an EP-133 that has changed since, gives the first answer again.
+        """
+        def work(device):
+            self._show('Checking your EP-133\u2026')
+            device.greet()
+            device.begin_read()
+            if device.active_project() == project:
+                return {'problem': f'Project {project} is open on your EP-133, so it cannot be replaced. '
+                                   'Open another project on the EP-133, then try again.'}
+            answer = self._importer.import_ppak(
+                saved_projects.ppak_path(save), project, 'none', device, confirm, allow_missing_sounds=True,
+                any_number=True, progress=self._count('Sending sounds', 'Writing the project and checking it\u2026'))
+            if answer['status'] == 'needs_confirmation':
+                gaps = answer['impact']['sounds_not_in_file']
+                return {'confirm': answer['confirm'], 'replaces': answer['impact']['would_replace'],
+                        'silent': len(gaps['absent_from_device']), 'different': len(gaps['uses_device_sound'])}
+            if answer['status'] in ('imported', 'imported_with_differences'):
+                return {'loaded': True}
+            _log.error('load stopped: %s', answer.get('failure'))
+            why = '' if _plugged_in() else ' Your EP-133 came unplugged.'
+            if answer['entry_status'] == 'pending':     # stopped at the sounds, before the project
+                return {'problem': f'The load stopped while sending sounds.{why} Project {project} was not '
+                                   'changed, but some of the sounds may already be there.'}
+            return {'problem': f'The load stopped while writing project {project}.{why} That project may be '
+                               'incomplete on your EP-133. Load it again, or ask Claude to undo the load.'}
+        return self._on_device(work)
+
+    def _on_device(self, work) -> dict:
+        """Run work(device), one at a time, and turn every failure into a plain {'problem'}."""
+        if not self._working.acquire(blocking=False):
+            return {'problem': 'This app is already saving or loading.'}
+        try:
+            self._show('Connecting\u2026')
+            if not _plugged_in():
+                return {'problem': UNPLUGGED}
+            with DeviceSession() as device:
+                return work(device)
+        except DeviceUnavailable:
+            return {'problem': BUSY if _plugged_in() else UNPLUGGED}
+        except (DeviceError, OSError, ValueError, KeyError, EOFError, tarfile.TarError, wave.Error,
+                zipfile.BadZipFile) as e:
+            _log.exception('device work failed')
+            return {'problem': _explain(e)}
+        finally:
+            self._working.release()
+
+    def _show(self, text, done=0, total=0):
+        self._step = {'text': text, 'done': done, 'total': total}
+
+    def _count(self, text, after):
+        """A progress callback: '<text> 3 of 12', then `after`."""
+        def update(done, total):
+            if done < total:
+                self._show(f'{text}, {done + 1} of {total}', done, total)
+            else:
+                self._show(after)
+        return update
+
 
 def _code() -> dict:
     """When each file of our code was last changed."""
     return {path: path.stat().st_mtime_ns for path in Path(__file__).parents[1].rglob("*")
             if path.suffix in {".py", ".html", ".js"}}
+
+
+def _plugged_in() -> bool:
+    import mido
+
+    # A port that is being removed is briefly listed with no name.
+    return all(any(PORT_NAME in (name or "") for name in names)
+               for names in (mido.get_output_names(), mido.get_input_names()))
+
+
+def _explain(error) -> str:
+    """Why a save or load stopped. All but a journal failure come before anything is written."""
+    if isinstance(error, JournalError):
+        return 'The app could not keep its own record of the load, so it stopped. Check that your Mac has free space.'
+    if not _plugged_in():
+        return 'Your EP-133 came unplugged. Nothing was changed. Connect it and try again.'
+    if isinstance(error, DeviceTimeout):
+        return 'Your EP-133 stopped answering. Nothing was changed. Switch it off and on, then try again.'
+    observed = getattr(error, 'detail', {}).get('observed')
+    reasons = f'{error} {observed}'
+    if 'Insufficient free sample memory' in reasons:
+        return 'There is not enough room on your EP-133 for the sounds in this project. Nothing was changed.'
+    if 'No free library slot' in reasons:
+        return 'Every sound place on your EP-133 is taken. Nothing was changed.'
+    return f'That did not work, and nothing was changed. The reason, for Claude: {error}' + (
+        f' ({observed})' if observed else '')
 
 
 def _in_use() -> bool:

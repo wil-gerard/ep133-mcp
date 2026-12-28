@@ -102,6 +102,10 @@ def play_save(save, root=None):
     return playback(path.parent, json.loads(path.read_text()))
 
 
+def ppak_path(save, root=None):
+    return _info_path(save, root).parent / PPAK
+
+
 def _info_path(save, root):
     root = root or library_root()
     path = root / save / INFO
