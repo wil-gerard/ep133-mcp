@@ -29,6 +29,7 @@ from ..safety.journal import Journal, journal_root
 from ..safety.make_room import RoomMaker
 from ..safety.project_library import save_project
 from .put import put_on_pad
+from . import sounds as _sounds
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
 _log = logging.getLogger(__name__)
@@ -189,6 +190,22 @@ class Api:
         """
         return self._on_device(lambda device: put_on_pad(
             self._installer, device, sound, project, group, pad, confirm, self._show))
+
+    def sound_list(self) -> dict:
+        """Every sound on this Mac, plus what the last check found on the EP-133. Never opens the device."""
+        return _sounds.listing()
+
+    def check_sounds(self) -> dict:
+        """The same list after reading the EP-133's sounds, or {'problem'}. Only reads the device."""
+        def work(device):
+            self._show('Reading your sounds\u2026')
+            _sounds.read_ep(device)
+            return _sounds.listing()
+        return self._on_device(work)
+
+    def sound_audio(self, key: str) -> str:
+        """One sound on this Mac as base64 WAV."""
+        return _for_page(_sounds.audio(key))
 
     def recent_songs(self) -> list[dict]:
         """Songs already on this Mac: [{'id', 'title'}], newest first."""
