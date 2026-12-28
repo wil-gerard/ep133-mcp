@@ -26,7 +26,9 @@ from ..safety.errors import JournalError
 from ..safety.import_project import Importer
 from ..safety.journal import Journal, journal_root
 from ..safety.make_room import RoomMaker
+from ..safety.params import ParamWriter
 from ..safety.project_library import save_project
+from . import pads
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
 _log = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ class Api:
         backups, journal = BackupRegistry(required=False), Journal(journal_root())
         self._importer = Importer(backups, journal)
         self._room = RoomMaker(Deleter(backups, journal, confirm_required=False), journal)
+        self._params = ParamWriter(backups, journal)
         self._code = self._broken = _code()
 
     def connection(self) -> str:
@@ -176,6 +179,15 @@ class Api:
                     'remove': len(answer['remove']), 'bytes': sum(sound['bytes'] for sound in answer['remove']),
                     'kept': answer['kept'], 'kept_for': answer['kept_for']}
         return self._on_device(work)
+
+    def read_pads(self, project: int | None = None) -> dict:
+        return self._on_device(lambda device: pads.read_pads(device, project))
+
+    def set_pad(self, project: int, group: str, pad: int, changes: dict, confirm: str | None = None) -> dict:
+        return self._on_device(lambda device: pads.set_pad(self._params, device, project, group, pad, changes, confirm))
+
+    def undo_pad(self) -> dict:
+        return self._on_device(lambda device: pads.undo(self._params, device))
 
     def recent_songs(self) -> list[dict]:
         """Songs already on this Mac: [{'id', 'title'}], newest first."""

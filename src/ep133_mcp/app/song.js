@@ -23,7 +23,7 @@ const decode = data => context.decodeAudioData(Uint8Array.from(atob(data), c => 
 function goTo(view) {
   hush();
   if (view === 'song' && playing) pause();
-  for (const name of ['projects', 'song']) {
+  for (const name of ['projects', 'song', 'pads']) {
     $(name).hidden = name !== view;
     if (name === view) $('go-' + name).setAttribute('aria-current', 'page');
     else $('go-' + name).removeAttribute('aria-current');
