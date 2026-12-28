@@ -1,4 +1,5 @@
-"""From a song: open one, split a section into parts, and find sounds like one spot in a part.
+"""From a song: open one, split a section into parts, and get sounds like one spot in a part:
+built from scratch, from the owner's library, or from Freesound.
 
 Songs and sections live in the same folder as fetch_reference's. The page draws and plays the
 song itself, so it gets audio (MP3) rather than drawings.
@@ -10,16 +11,20 @@ splits the drums. A low synth line can be torn between bass and synth, so "both"
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import re
 import subprocess
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..safety.preflight import RATE as DEVICE_RATE
-from . import deps
+from ..safety.project_library import library_root
+from . import build, deps
 from . import freesound as fs
 from .analysis import DEMUCS_MODEL
 from .drums import split_drums
@@ -188,39 +193,30 @@ def _measure(sound: dict, cls: str) -> dict | None:
     return _measured[key]
 
 
-def find_matches(section: str, part: str, start: float, end: float, words: str = "",
-                 step=lambda text: None) -> dict:
-    """Free (CC0) Freesound sounds most like part[start:end]: {'note', 'target', 'searched', 'matches'}."""
+def _target(section: str, part: str, start: float, end: float):
+    """(samples, rate, class) of the spot the owner chose."""
     import numpy as np
 
     if part not in CLASS:
         raise InvalidReference("Sounds cannot be found for this part", observed=part, next_step="Pick another part.")
-    key = fs.api_key()
-    if not key:
-        raise fs.FreesoundUnavailable("No Freesound API key", observed={"env": fs.ENV_KEY},
-                                      next_step=fs.status()["next_step"])
-    cls = CLASS[part]
     y, sr = fs.load_mono(_part_file(section, part))
     end = min(end, start + MAX_SLICE_S, len(y) / sr)
     segment = y[int(max(0.0, start) * sr):int(end * sr)]
     if len(segment) < 0.03 * sr or not np.abs(segment).max() > 1e-4:
         raise InvalidReference("There is no sound there", observed=[start, end], next_step="Pick another spot.")
+    return segment, sr, CLASS[part]
+
+
+def _answer(segment, sr: int, **more) -> dict:
+    return {"target": _flac(cut_slice(segment, sr, 0, len(segment) / sr)[0]), **more}
+
+
+def _closest(segment, sr: int, cls: str, candidates: list[dict], step) -> dict:
+    """{'note', 'target', 'searched', 'matches'}: the closest candidates that really differ, tuned to the target."""
     note = None
     if cls in PITCH_RANGES:
         found = pitched_onsets(segment, sr, [0.0], [len(segment) / sr], PITCH_RANGES[cls])
         note = found[0]["midi"] if found else None
-    step("Searching Freesound\u2026")
-    words = words.strip()
-    queries = (words, f"{words} one shot") if words else QUERIES[cls]
-    sounds = {}
-    with ThreadPoolExecutor(3) as pool:
-        for rows in pool.map(lambda query: fs.search(query, ["cc0"], key), queries):
-            for sound in rows:
-                if fs.classify_license(sound.get("license"))[0] == "cc0" and (sound.get("previews") or {}).get(fs.PREVIEW):
-                    sounds[sound["id"]] = sound
-    step(f"Listening to {len(sounds)} sounds\u2026")
-    with _measuring, ThreadPoolExecutor(6) as pool:
-        candidates = [c for c in pool.map(lambda sound: _measure(sound, cls), sounds.values()) if c]
     target = {"note": note, "audio": (segment, sr)}
     step("Comparing them\u2026")
     ranked = [(d, c) for d, c in fs.rank(candidates, cls, target) if d != float("inf")]
@@ -229,10 +225,123 @@ def find_matches(section: str, part: str, start: float, end: float, words: str =
         shift = fs.retune(c, target)
         rate, a, b = fs.tuned_bounds(c, shift)
         sound = c["sound"]
-        matches.append({"id": sound["id"], "name": sound["name"], "author": sound["username"], "url": sound["url"],
+        matches.append({"id": sound["id"], "name": sound["name"], "about": sound["about"],
                         "distance": round(distance, 1), "retuned": shift or 0, "audio": _flac(cut_slice(c["y"], rate, a, b)[0])})
-    return {"note": note, "target": _flac(cut_slice(segment, sr, 0, len(segment) / sr)[0]), "searched": len(candidates),
-            "matches": matches}
+    return _answer(segment, sr, note=note, searched=len(candidates), matches=matches)
+
+
+def find_matches(section: str, part: str, start: float, end: float, words: str = "",
+                 step=lambda text: None) -> dict:
+    """The free (CC0) Freesound sounds most like part[start:end]."""
+    key = fs.api_key()
+    if not key:
+        raise fs.FreesoundUnavailable("No Freesound API key", observed={"env": fs.ENV_KEY},
+                                      next_step=fs.status()["next_step"])
+    segment, sr, cls = _target(section, part, start, end)
+    step("Searching Freesound\u2026")
+    words = words.strip()
+    queries = (words, f"{words} one shot") if words else QUERIES[cls]
+    sounds = {}
+    with ThreadPoolExecutor(3) as pool:
+        for rows in pool.map(lambda query: fs.search(query, ["cc0"], key), queries):
+            for sound in rows:
+                if fs.classify_license(sound.get("license"))[0] == "cc0" and (sound.get("previews") or {}).get(fs.PREVIEW):
+                    sounds[sound["id"]] = {**sound, "about": f"by {sound['username']}"}
+    step(f"Listening to {len(sounds)} sounds\u2026")
+    with _measuring, ThreadPoolExecutor(6) as pool:
+        candidates = [c for c in pool.map(lambda sound: _measure(sound, cls), sounds.values()) if c]
+    return _closest(segment, sr, cls, candidates, step)
+
+
+def _library_sounds() -> dict[str, tuple[str, str, bytes]]:
+    """{content: (name, where it is, WAV bytes)} for the exported sounds and those in saved projects, each once."""
+    sounds: dict[str, tuple[str, str, bytes]] = {}
+
+    def add(name, where, data):
+        slot = re.match(r"(\d+) (.*)", name)
+        if slot:
+            name, where = slot[2], f"Sound {int(slot[1])} {where}"
+        sounds.setdefault(hashlib.sha256(data).hexdigest()[:24], (name, where, data))
+    for path in sorted(library_root().parent.glob("*.wav")):
+        add(path.stem, "in your library", path.read_bytes())
+    for path in sorted(library_root().glob("*/project.ppak"), reverse=True):
+        try:
+            project = json.loads((path.parent / "info.json").read_text())["name"]
+            with zipfile.ZipFile(path) as pack:
+                for entry in pack.namelist():
+                    if entry.startswith("/sounds/") and entry.endswith(".wav"):
+                        add(Path(entry).stem, f"in your project {project}", pack.read(entry))
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            continue                                    # one damaged save does not hide the rest
+    return sounds
+
+
+def find_in_library(section: str, part: str, start: float, end: float, step=lambda text: None) -> dict:
+    """The owner's own sounds most like part[start:end]. The first search works out every note and keeps them."""
+    import soundfile as sf
+
+    segment, sr, cls = _target(section, part, start, end)
+    step("Reading your library\u2026")
+    sounds = _library_sounds()
+    kept = references_dir() / "library-notes.json"
+    try:
+        notes = json.loads(kept.read_text())
+    except (OSError, ValueError):
+        notes = {}
+    candidates, new = [], 0
+    for i, (content, (name, where, data)) in enumerate(sounds.items()):
+        try:
+            y, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
+        except RuntimeError:
+            continue
+        y = y.mean(axis=1)
+        bounds = fs.trim_bounds(y, rate)
+        if bounds is None:
+            continue
+        begin, stop = bounds
+        note = None
+        if cls in PITCH_RANGES:
+            known = f"{content} {cls}"
+            if known not in notes:
+                step(f"Listening to your library, {i + 1} of {len(sounds)}. This is only slow the first time.")
+                found = pitched_onsets(y, rate, [begin], [stop - begin], PITCH_RANGES[cls])
+                notes[known] = found[0]["midi"] if found else None
+                new += 1
+            note = notes[known]
+        candidates.append({"sound": {"id": content, "name": name, "username": content, "about": where},
+                           "y": y, "sr": rate, "start": begin, "end": stop, "note": note})
+    if new:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        partial = kept.with_suffix(".part")
+        partial.write_text(json.dumps(notes))
+        partial.replace(kept)
+    return _closest(segment, sr, cls, candidates, step)
+
+
+def build_sound(section: str, part: str, start: float, end: float, step=lambda text: None) -> dict:
+    """A synth sound made to measure like part[start:end]: as it is in the song, and one note of it for a pad."""
+    import librosa
+
+    segment, sr, cls = _target(section, part, start, end)
+    if cls not in PITCH_RANGES:
+        raise InvalidReference("Only bass and synth sounds can be built", observed=part,
+                               next_step="Use your library or Freesound for drums.")
+    step("Finding the notes\u2026")
+    notes = build.find_notes(segment, sr)
+    settings, levels, _ = build.build(segment, sr, notes, build.BUILD_S, step)
+    length = len(segment) / sr
+    names = [librosa.midi_to_note(note, unicode=False) for note in notes]
+    loudest = notes[levels.index(max(levels))]
+    made = [("Built sound", f"Plays {', '.join(names)}", notes, levels)]
+    if len(notes) > 1:
+        made.append(("One note of it", f"{librosa.midi_to_note(loudest, unicode=False)}, to play your own notes with", [loudest], [0]))
+    matches = []
+    for i, (name, about, play, loud) in enumerate(made):
+        y = build.render(settings, play, loud, length)
+        matches.append({"id": f"built {i}", "name": name, "about": about, "retuned": 0,
+                        "distance": round(fs.tone_distance(segment, sr, y, build.RATE), 1),
+                        "audio": _flac(cut_slice(y, build.RATE, 0, length)[0])})
+    return _answer(segment, sr, note=None, searched=1, matches=matches)
 
 
 def _flac(audio, sr: int = DEVICE_RATE) -> bytes:

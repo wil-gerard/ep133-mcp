@@ -190,10 +190,14 @@ class Api:
         return self._on_song('Cutting the section\u2026',
                              lambda: _song.split_section(song, start, end, step=self._show_song))
 
-    def find_sounds(self, section: str, part: str, start: float, end: float, words: str) -> dict:
-        """Sounds like one spot in a part: {'note', 'target', 'searched', 'matches'} or {'problem'}."""
-        return self._on_song('Listening to the sound\u2026',
-                             lambda: _song.find_matches(section, part, start, end, words, step=self._show_song))
+    def find_sounds(self, source: str, section: str, part: str, start: float, end: float, words: str) -> dict:
+        """Sounds like one spot in a part, from 'build', 'library' or 'freesound':
+        {'note', 'target', 'searched', 'matches'} or {'problem'}. Only Freesound uses the words."""
+        spot = (section, part, start, end)
+        work = {'build': lambda: _song.build_sound(*spot, step=self._show_song),
+                'library': lambda: _song.find_in_library(*spot, step=self._show_song),
+                'freesound': lambda: _song.find_matches(*spot, words, step=self._show_song)}[source]
+        return self._on_song('Listening to the sound\u2026', work)
 
     def rate_sound(self, verdict: dict) -> None:
         """Keep whether a match was close, for tuning the matching."""

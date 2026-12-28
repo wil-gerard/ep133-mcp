@@ -1,8 +1,17 @@
-// From a song: pick a section, split it into parts, point at one sound and hear free sounds like it.
+// From a song: pick a section, split it into parts, point at one sound, then build it or find sounds like it.
 const PART_NAMES = { kick: ['Kick', '#E88B66'], snare: ['Snare', '#E88B66'], hat: ['Hat', '#E88B66'], bass: ['Bass', '#8FA0E6'],
   synth: ['Synths and samples', '#74C7B2'], both: ['Bass and synths', '#BFC76A'], vocals: ['Vocals', '#DB98BE'] };
+const FROM = {           // the button, what it does, and what to say with answers and without
+  build: ['Build this sound', 'Makes a synth sound like your pick, in about half a minute.',
+    () => 'Built to sound like your pick. Say whether it is close.', 'No sound could be built from this. Pick another spot.'],
+  library: ['Search your library', 'Looks through the sounds you saved on this Mac.',
+    n => `The closest of the ${n} sounds in your library. Say which are close.`, 'Your library has nothing like this.'],
+  freesound: ['Search Freesound', 'Looks for free sounds online. One or two words work best.',
+    n => `The closest of ${n} free sounds. Say which are close.`, 'Freesound found nothing for this. Try one or two plain words.'],
+};
 const NEAR = 40, LONGEST = 30, SHORTEST = .05;       // seconds shown in the close view, and the limits of a section and a pick
 let song = null, from = 0, box = [0, 8], parts = [], section = null, part = null, spot = null, songBusy = false;
+let origin = 'build', found = {};       // found: the rows and words of each origin, for this pick
 let voice = null;       // what is sounding: {source, at, offset, length, loop, redraw, key}
 
 const songInUse = () => songBusy || Boolean(voice) || !$('song').hidden && Boolean(song);
@@ -214,7 +223,7 @@ async function openSong(link) {
 function clearParts() {
   [parts, section, part, spot] = [[], null, null, null];
   $('song-parts').replaceChildren();
-  $('song-matches').replaceChildren();
+  forget();
   $('song-find').hidden = true;
 }
 
@@ -244,6 +253,7 @@ function partRow(p) {
     range => {
       if (p !== part) choosePartRow(p);
       spot = p.spot = range;
+      forget();
       drawPart(p);
     }, [SHORTEST, 1],
     time => {
@@ -268,21 +278,44 @@ function choosePartRow(p) {
   for (const other of parts) other.row.toggleAttribute('data-on', other === p);
   parts.forEach(drawPart);
   $('song-find').hidden = p.part === 'vocals';
+  forget();
+  chooseOrigin(origin);
+}
+
+// Another pick: what was found for the last one no longer fits.
+function forget() {
+  found = {};
   $('song-matches').replaceChildren();
+}
+
+function chooseOrigin(name) {
+  hush();
+  const drum = ['kick', 'snare', 'hat'].includes(part.part);        // only bass and synths can be built
+  origin = name === 'build' && drum ? 'library' : name;
+  for (const b of $('song-from').children) {
+    b.hidden = b.dataset.from === 'build' && drum;
+    b.setAttribute('aria-pressed', String(b.dataset.from === origin));
+  }
+  $('song-words').hidden = origin !== 'freesound';
+  $('song-go').textContent = FROM[origin][0];
+  $('song-matches').replaceChildren(...(found[origin]?.rows ?? []));
+  songSay(found[origin]?.say ?? FROM[origin][1]);
 }
 
 async function find() {
   if (!spot) return songSay('Drag over the sound you want first.');
   wake();
   hush();
-  const asked = { song: song.title, section, part: part.part, start: spot[0], end: spot[1], words: $('song-words').value.trim() };
-  const answer = await songWork(() => pywebview.api.find_sounds(section, asked.part, asked.start, asked.end, asked.words));
-  if (!answer || asked.section !== section || asked.part !== part.part) return;
+  const pick = found, asked = { from: origin, song: song.title, section, part: part.part, start: spot[0], end: spot[1], words: origin === 'freesound' ? $('song-words').value.trim() : '' };
+  const answer = await songWork(() => pywebview.api.find_sounds(asked.from, section, asked.part, asked.start, asked.end, asked.words));
+  if (!answer || pick !== found) return;        // another spot was picked meanwhile
   const target = await decode(answer.target);
   const rows = await Promise.all(answer.matches.map(async (m, i) => matchRow(m, i, await decode(m.audio), asked)));
-  $('song-matches').replaceChildren(...(rows.length ? [matchRow(null, -1, target, asked), ...rows] : []));
-  songSay(rows.length ? `The ${rows.length} closest of ${answer.searched} free sounds. Say which are close, so the matching can improve.`
-    : 'Nothing close enough was found. Try describing the sound, or pick another spot.');
+  if (pick !== found) return;
+  const [, , some, none] = FROM[asked.from];
+  found[asked.from] = { rows: rows.length ? [matchRow(null, -1, target, asked), ...rows] : [], say: rows.length ? some(answer.searched) : none };
+  if (asked.from !== origin) return;
+  chooseOrigin(origin);
   $('song-matches').lastChild?.scrollIntoView({ behavior: 'smooth', block: 'end' });
 }
 
@@ -293,7 +326,7 @@ function matchRow(m, i, buffer, asked) {
   play.setAttribute('aria-label', m ? `Play ${m.name}` : 'Play the sound from the song');
   play.onclick = () => toggle(key, () => sound(buffer, 0, buffer.duration, { key }));
   if (!m) return element('div', 'match', play, element('div', '', element('b', '', 'From the song')));
-  const row = element('div', 'match', play, element('div', '', element('b', '', m.name), element('span', '', `by ${m.author}`)));
+  const row = element('div', 'match', play, element('div', '', element('b', '', m.name), element('span', '', m.about)));
   const verdicts = [['Close', true], ['Not close', false]].map(([label, close]) => {
     const b = element('button', 'pill', label);
     b.setAttribute('aria-pressed', 'false');
@@ -320,6 +353,7 @@ $('song-open').onsubmit = e => {
 $('song-recent').onchange = e => openSong(e.target.value);
 $('song-split').onclick = split;
 $('song-go').onclick = find;
+for (const b of $('song-from').children) b.onclick = () => chooseOrigin(b.dataset.from);
 $('song-play').dataset.key = 'section';
 $('song-play').onclick = () => {
   wake();

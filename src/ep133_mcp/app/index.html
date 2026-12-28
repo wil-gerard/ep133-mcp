@@ -93,7 +93,10 @@ dialog .pill.go{background:var(--accent)}
 .part>button{width:150px;flex:none;font-weight:600}
 .part canvas{flex:1;min-width:0;height:30px;background:none!important}
 .part[data-on] canvas{height:84px;cursor:crosshair}
-#song-words{width:280px;height:44px;padding:0 18px;border-radius:22px;background:var(--panel)}
+#song-from{display:flex;padding:4px;border-radius:22px;background:var(--panel)}
+#song-from button{height:36px;padding:0 16px;border-radius:18px;white-space:nowrap;font-weight:600}
+#song-from button[aria-pressed=true]{background:var(--ink);color:#1B1E25}
+#song-words{flex:1;min-width:120px;max-width:280px;height:44px;padding:0 18px;border-radius:22px;background:var(--panel)}
 #song-matches{flex:none;display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
 .match{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;background:var(--panel)}
 .match div{flex:1;min-width:0}
@@ -119,7 +122,7 @@ dialog .pill.go{background:var(--accent)}
 <canvas id="song-near" aria-label="Pick a section"></canvas>
 <div class="row" id="song-box"><button id="song-play" class="round go" aria-label="Play the section">&#9654;</button><b id="song-times"></b><button id="song-split" class="pill go push">Split this section</button></div>
 <div id="song-parts"></div>
-<div class="row" id="song-find" hidden><button id="song-spot" class="pill">&#9654; Your pick</button><input id="song-words" aria-label="Describe the sound" placeholder="Describe it, e.g. organ synth" autocomplete="off"><button id="song-go" class="pill go push">Find sounds like this</button></div>
+<div class="row" id="song-find" hidden><button id="song-spot" class="pill">&#9654; Your pick</button><div id="song-from" role="group" aria-label="Where to get the sound"><button data-from="build">Build it</button><button data-from="library">Your library</button><button data-from="freesound">Freesound</button></div><input id="song-words" aria-label="Describe the sound" placeholder="Describe it, e.g. organ synth" autocomplete="off"><button id="song-go" class="pill go push"></button></div>
 <div id="song-matches"></div>
 </main>
 <section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div><button id="clear" class="pill"></button></section>

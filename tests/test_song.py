@@ -1,8 +1,10 @@
 """From a song: opening, splitting, pointing at one sound and matching it. No network, no models."""
 
 import base64
+import io
 import json
 import threading
+import zipfile
 
 import pytest
 
@@ -12,7 +14,7 @@ pytest.importorskip('librosa', reason='audio extra not installed')
 
 from ep133_mcp.app.api import Api
 from ep133_mcp.audio import freesound as fs
-from ep133_mcp.audio import song
+from ep133_mcp.audio import build, song
 from ep133_mcp.audio.errors import FetchFailed, InvalidReference
 
 from test_freesound import CC0, BY4, RATE, SAW, SINE, FakeFreesound, voice
@@ -59,7 +61,7 @@ def test_open_split_and_match(home, tmp_path, monkeypatch):
     assert [p['part'] for p in parts['parts']] == list(song.PARTS) and not parts['missing']
     synth = next(p for p in parts['parts'] if p['part'] == 'synth')
     assert synth['suggest'][0] == pytest.approx(1.0, abs=0.05)
-    found = api.find_sounds(parts['section'], 'synth', *synth['suggest'], '')
+    found = api.find_sounds('freesound', parts['section'], 'synth', *synth['suggest'], '')
     assert [m['id'] for m in found['matches']] == [2, 1]
     assert found['note'] == 60 and found['matches'][0]['retuned'] == -2
     assert base64.b64decode(found['target'])[:4] == b'fLaC'
@@ -70,8 +72,58 @@ def test_the_owners_words_are_searched(home, tmp_path, monkeypatch):
     monkeypatch.setattr(fs, '_http_get', fake)
     api = Api()
     _, parts = split(api, home)
-    assert [m['id'] for m in api.find_sounds(parts['section'], 'synth', 1.0, 1.5, ' organ synth ')['matches']] == [1]
+    assert [m['id'] for m in api.find_sounds('freesound', parts['section'], 'synth', 1.0, 1.5, ' organ synth ')['matches']] == [1]
     assert {q['query'][0] for q in fake.searches()} == {'organ synth', 'organ synth one shot'}
+
+
+def test_the_library_and_saved_projects_are_searched_once_each(home, tmp_path, monkeypatch):
+    monkeypatch.setenv('EP133_LIBRARY_DIR', str(tmp_path / 'library/projects'))
+    save = tmp_path / 'library/projects/one'
+    save.mkdir(parents=True)
+    dull, right = tmp_path / 'library/012 dull.wav', tmp_path / 'right.wav'
+    sf.write(str(dull), voice(60, SINE), RATE)
+    sf.write(str(right), voice(62, SAW), RATE)
+    (save / 'info.json').write_text(json.dumps({'name': 'My beat'}))
+    with zipfile.ZipFile(save / 'project.ppak', 'w') as pack:
+        pack.writestr('/sounds/001 right.wav', right.read_bytes())
+        pack.writestr('/sounds/002 dull again.wav', dull.read_bytes())
+    damaged = tmp_path / 'library/projects/two'
+    damaged.mkdir()
+    (damaged / 'info.json').write_text('{"name": "Damaged"}')
+    (damaged / 'project.ppak').write_bytes(b'not a zip')
+    api = Api()
+    _, parts = split(api, home)
+    ask = ('library', parts['section'], 'synth', 1.0, 1.8, '')
+    found = api.find_sounds(*ask)
+    assert found['searched'] == 2
+    assert [(m['name'], m['about'], m['retuned']) for m in found['matches']] == [
+        ('right', 'Sound 1 in your project My beat', -2), ('dull', 'Sound 12 in your library', 0)]
+
+    listened = []
+    real = song.pitched_onsets
+    monkeypatch.setattr(song, 'pitched_onsets', lambda *a: listened.append(1) or real(*a))
+    assert [m['id'] for m in api.find_sounds(*ask)['matches']] == [m['id'] for m in found['matches']]
+    assert len(listened) == 1       # the target only: the notes of the library are remembered
+
+
+def test_a_sound_is_built_with_the_notes_of_the_song(home, monkeypatch):
+    monkeypatch.setattr(build, 'BUILD_S', 1.0)
+    api = Api()
+    _, parts = split(api, home)
+    found = api.find_sounds('build', parts['section'], 'synth', 1.0, 1.5, '')
+    assert found['matches'][0]['name'] == 'Built sound' and 'C4' in found['matches'][0]['about']
+    for match in found['matches']:
+        y, sr = sf.read(io.BytesIO(base64.b64decode(match['audio'])))
+        assert len(y) == pytest.approx(sr / 2, abs=50) and 0.05 < np.abs(y).max() < 1
+    assert 'Only bass and synth' in api.find_sounds('build', parts['section'], 'kick', 0.0, 0.5, '')['problem']
+
+
+@pytest.mark.parametrize('notes', [[36], [60], [50, 53, 57, 62], [60, 64, 67]])
+def test_notes_are_read_from_a_sound(notes):
+    y = build.render([.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, .5, .8, 0], notes, [0] * len(notes), 1.0)
+    found = build.find_notes(y, build.RATE)
+    assert found[0] == notes[0]
+    assert {n % 12 for n in found} == {n % 12 for n in notes}
 
 
 def test_drums_that_do_not_split_leave_the_other_parts(home, monkeypatch):
@@ -85,7 +137,7 @@ def test_drums_that_do_not_split_leave_the_other_parts(home, monkeypatch):
 def test_problems_are_said_and_nothing_else_is_locked(home):
     api = Api()
     opened, parts = split(api, home)
-    assert 'no sound there' in api.find_sounds(parts['section'], 'synth', 0.1, 0.5, '')['problem']
+    assert 'no sound there' in api.find_sounds('freesound', parts['section'], 'synth', 0.1, 0.5, '')['problem']
     assert 'problem' in api.split_song('../x', 0.0, 4.0)
     assert 'too long' in api.split_song(opened['id'], 0.0, 31.0)['problem']
     assert not api._listening.locked()
