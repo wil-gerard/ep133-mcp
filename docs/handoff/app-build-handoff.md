@@ -1,6 +1,6 @@
 # Handoff: build the EP-133 desktop app
 
-Written 2026-12-21. Read this first, then run `dex list`. Dex is the owner's running
+Written 2026-12-21, updated 2026-12-28. Read this first, then run `dex list`. Dex is the owner's running
 log: start tasks, add findings and complete them as you go, not at the end.
 Saving, loading and device facts are in [project-library-mvp.md](project-library-mvp.md).
 
@@ -22,12 +22,38 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 ## Do next
 
-`dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is
-built and waits for the owner's ears. Next is `l2vqwzmp` (save and load buttons),
+`dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
+and the owner is happy enough to move on; leave it open until they say they recognize a few
+projects. **Start with `l2vqwzmp` (save and load buttons), below.** Then
 `u6d0drom` (make room) and `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Playing a saved project (`qvox5lkq`): built, owner has not listened yet
+## Next: save and load buttons (`l2vqwzmp`)
+
+"Save from EP" (pick a project, name it) and "Load to EP" (pick where it goes, see what it replaces,
+confirm). The layout is in the approved `E3Projects` screen. Read the task in dex and
+[project-library-mvp.md](project-library-mvp.md), above all "Learned the hard way" and "Device rules".
+
+- **Already built and proven on the EP-133:** `save_project` in `safety/project_library.py`, and
+  `Importer.import_ppak` with `allow_missing_sounds=True`. The MCP tools in `server.py` show how
+  each is called.
+- **To build:** `Api` methods for both, progress (neither reports any; a save took 31 s and a load
+  about 90 s), and plain messages for unplugged, busy, and a chosen project that is open on the EP.
+- **To decide with the owner:** a save loads only into the project number it came from. Another
+  number needs new code.
+- **Watch out:**
+  - A pad whose sound is not in the save plays whatever is in that slot now
+    (`impact.sounds_not_in_file.uses_device_sound`). Say so before loading.
+  - Factory sounds are only borrowed for playing in the app. They are not in the save and are not
+    loaded to the EP.
+  - The app must not restart itself in the middle of a save or load: `Api.restart_if_changed` runs
+    every second from the page, so hold it off until the device work ends.
+  - A load overwrites a project. Test loads only on a project the owner agrees to lose, and read
+    the device first: backups do not show what is on it now.
+
+## Playing a saved project (`qvox5lkq`): built
+
+The owner compared Project 4's drum loop by ear and said the fixed version sounds about right.
 
 Done when the owner recognizes a few projects by ear. No device needed.
 
@@ -38,7 +64,7 @@ Done when the owner recognizes a few projects by ear. No device needed.
   that can be heard. "(silent)" marks parts with nothing to hear, and a line says why.
 - **Timing:** 384 ticks a bar, 96 a beat. Notes past a pattern's last bar are skipped. Each group
   loops on its own length: an assumption, not proven on the EP-133.
-- **Guesses to tune by ear, all in `player.js`:** level and velocity are linear with 100 as normal;
+- **Guesses to tune by ear, in `player.js`, and the pitch fader's range in `playback.py`:** level and velocity are linear with 100 as normal;
   attack and release are (value/255) squared seconds; one-shot and legato pads cut their own last
   note; the mute group works within one group; root note plays at original pitch. No pad with
   an attack has its sound saved, so attack is unheard.
@@ -105,6 +131,9 @@ The owner confirmed on 2026-12-21 that it works, renaming and notes included. Th
 - **Names and notes:** renaming names every version of the song; each version has its own
   note. The picture is each group's busiest bar, 16 steps.
 - `20261221-153215-P05-round-trip-test` is a test save. Do not delete it unasked.
+- **Checking the page without disturbing the owner:** open a test window with `hidden=True`, mute it
+  by routing `player.out` to a gain of 0, and take pictures with WKWebView's
+  `takeSnapshotWithConfiguration_completionHandler_`. Use a visible window only when it matters.
 - **Testing the page:** run it with `EP133_LIBRARY_DIR` set to a scratch copy, so the
   owner's names stay as they are. Typing into the window by remote control does not
   arrive; drive it with pywebview's `evaluate_js` instead.
