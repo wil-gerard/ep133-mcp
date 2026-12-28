@@ -6,7 +6,9 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 ## Where things stand
 
-- **Design:** approved. Round 3 of https://claude.ai/artifact/QExtMmq3dfgVLFjNSgEoq2
+- **Design:** approved. Pictures and sources of the five screens are on the owner's Mac in
+  `docs/design/app-screens`, left out of Git on purpose: the GitHub repository is public and the
+  designs were private. Do not commit them unless the owner says so. They come from round 3 of https://claude.ai/artifact/QExtMmq3dfgVLFjNSgEoq2
   (private to the owner), screens `E3Song`, `E3Match`, `E3Sounds`, `E3Projects`,
   `E3Pattern`. Rounds 1 and 2 are rejected versions. Read the `E3*.dc.html` files
   with the claude-artifacts tools for exact colors and sizes. The project details, song
@@ -24,9 +26,36 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 `dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
 and the owner is happy enough to move on; leave it open until they say they recognize a few
-projects. `l2vqwzmp` (save and load buttons) is done. Next come
-`u6d0drom` (make room) and `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
+projects. `l2vqwzmp` (save and load buttons) is done.
+**Start with `u6d0drom` (make room), below.** Then `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
+
+## Next: make room (`u6d0drom`)
+
+The owner agreed to this order on 2026-12-28: pick a project on the EP-133 and clear it; the app
+checks that the library has a matching save with all its sounds, shows what goes and how much space
+comes back, asks, then clears the project and the sounds only it uses. Read the task in dex.
+
+- **No approved design shows this.** Agree with the owner where the button goes before building.
+- **Reuse from save and load:** `Api._on_device`, `_show`, `_count` and `_explain`, and in the page
+  `ask`, `work` and `chooseSlot`. A clear must hold `Api._working` like they do.
+- **Unsaved, changed, or a sound missing from the save:** refuse and offer to save. Compare the
+  project's bytes with each save's, and each sound's CRC and metadata with `info.json`. A project
+  loaded from a save can differ from it when sounds moved to other slots. Saves imported from old
+  backups lack sound metadata, and many lack sounds.
+- **Clearing:** `clear_pads` leaves patterns and scenes. Writing an empty project's bytes with
+  `DeviceSession.write_project` clears everything. The open project cannot be cleared.
+- **Deleting sounds:** only those no other project's pads use; read all nine projects from the EP-133
+  at that moment, not a backup. Clear the project before deleting, so a failure leaves spare
+  sounds, not silent pads. `Deleter` in `safety/delete.py` and `list_samples` in `safety/library.py`
+  already do parts of this.
+- **On the EP-133 on 2026-12-28:** project 5 is a copy of project 4 (save "was p4 testing things"), so
+  it is a good first try if the owner agrees, but it frees no space while project 4 uses the same
+  sounds. Slots 900-904 (`rt-`) were project 5's test sounds; the owner had said not to clean them up.
+- **To test without the EP-133:** the `ep` fixture in `tests/test_app.py`, then a hidden window with that
+  pretend device and a copy of the library.
+- Done when the owner has cleared a saved project from the page on their real EP-133, and an unsaved
+  or changed one is refused in tests.
 
 ## Save and load buttons (`l2vqwzmp`): done
 
