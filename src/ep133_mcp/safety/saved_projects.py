@@ -10,6 +10,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+import struct
 import tempfile
 import time
 import zipfile
@@ -18,12 +19,13 @@ import zlib
 from ..device import DeviceError
 from ..protocol.decode import decode_project
 from ..protocol.patterns import GROUPS, STEPS_PER_BAR, TICKS_PER_STEP
-from ..protocol.projects import project_entry, read_pak
-from .capture import wav_pcm
+from ..protocol.projects import project_entry, read_pak, unpack_project
+from .capture import wav_bytes, wav_pcm
 from .errors import InvalidDestination, VerificationFailed
 from .library import references, sound_index
 from .playback import factory_sounds, parts, playback
-from .project_library import INFO, PPAK, library_root, store
+from .project_library import INFO, PPAK, entry_name, library_root, store
+from .recovery import device_fields, parse_sound
 
 SEEN = '.backups-read.json'
 SAME_SONG = 0.5     # Shared notes over the smaller version's. The owner's files are all under 0.2 or over 0.8.
@@ -37,6 +39,10 @@ def backups_root() -> Path:
 def _notes(decoded):
     return frozenset((p['group'], p['index'], e['pad'], e['tick'], e['note'], e['velocity'], e['duration'])
                      for p in decoded['patterns'] for e in p['events'])
+
+
+def _same_song(a, b):
+    return bool(a and b) and len(a & b) > SAME_SONG * min(len(a), len(b))
 
 
 def _picture(decoded):
@@ -82,12 +88,77 @@ def list_songs(root=None):
                    'missing': sum(slot not in factory for slot in info['missing_slots']),
                    'picture': _picture(decoded),
                    'parts': parts(decoded, {sound['slot'] for sound in info['sounds']}, factory)}
-        same = [s for s in songs if any(notes and n and len(notes & n) > SAME_SONG * min(len(notes), len(n))
-                                        for n, _ in s)]
+        same = [s for s in songs if any(_same_song(notes, n) for n, _ in s)]
         songs = [s for s in songs if s not in same] + [[(notes, version), *(v for s in same for v in s)]]
     songs = [sorted((v for _, v in s), key=lambda v: v['saved_at'], reverse=True) for s in songs]
     songs.sort(key=lambda s: s[0]['saved_at'], reverse=True)
     return {'songs': songs, 'unreadable': bad}
+
+
+def matching_save(tar, sounds, root=None):
+    """The newest save that holds this project exactly, with all of `sounds` ({slot: metadata on the EP-133}).
+
+    {'id', 'name', 'saved_at', 'bytes': {slot: length}}, or {'refused': why}: 'sounds' when saves of it lack
+    some ('name', and the 'sounds' that are missing or different), 'changed' when only another version is
+    saved ('name'), else 'unsaved'."""
+    notes = _notes(decode_project(tar))
+    lacking = changed = None
+    for folder, info, decoded in sorted(_saves(root or library_root())[0], key=lambda s: s[1]['saved_at'], reverse=True):
+        try:
+            with zipfile.ZipFile(folder / PPAK) as z:
+                pairs = _moved_slots(tar, z.read(project_entry(info['project'])))
+            # A pad whose sound is gone from the EP-133 matches only its own number.
+            if pairs is None or any(here not in sounds and here != there for here, there in pairs):
+                if _same_song(notes, _notes(decoded)):
+                    changed = changed or {'refused': 'changed', 'name': info['name']}
+                continue
+            index = sound_index(read_pak((folder / PPAK).read_bytes())[2])
+        except UNREADABLE:
+            continue
+        held = {}
+        for here, there in pairs:
+            if here in sounds:
+                length = _held(index.get(there), sounds[here], there)
+                held[here] = min(length, held.get(here, length))
+        missing = sorted(slot for slot, length in held.items() if not length)
+        if not missing:
+            return {'id': folder.name, 'name': info['name'], 'saved_at': info['saved_at'], 'bytes': held}
+        lacking = lacking or {'refused': 'sounds', 'name': info['name'],
+                              'sounds': [sounds[slot].get('name') or f'sound {slot}' for slot in missing]}
+    return lacking or changed or {'refused': 'unsaved'}
+
+
+def _held(entry, meta, slot):
+    """The length of a saved sound's audio when saving it from the EP-133 now would store the same, else 0."""
+    if entry is None:
+        return 0
+    try:
+        saved = parse_sound(entry[1], entry[2])
+        now = parse_sound(entry_name(meta.get('name'), slot), wav_bytes(saved['pcm'], meta))
+    except UNREADABLE:
+        return 0
+    same = saved['crc'] == meta['crc'] and device_fields(saved) == device_fields(now)
+    return len(saved['pcm']) if same else 0
+
+
+def _moved_slots(tar, saved):
+    """{(slot, slot in the save), ...} when two projects differ in nothing but where their sounds are, or None.
+
+    Loading a save moves a sound whose place is taken and changes only the pads' slot numbers."""
+    mine, theirs = unpack_project(tar), unpack_project(saved)
+    if mine.keys() != theirs.keys():
+        return None
+    pairs = set()
+    for name, data in mine.items():
+        other = theirs[name]
+        if name.startswith('pads/'):
+            pairs.add((struct.unpack_from('<H', data, 1)[0], struct.unpack_from('<H', other, 1)[0]))
+            data, other = data[:1] + data[3:], other[:1] + other[3:]
+        if data != other:
+            return None
+    if any(bool(here) != bool(there) for here, there in pairs):
+        return None
+    return pairs - {(0, 0)}
 
 
 def edit_save(save, root=None, **changes):

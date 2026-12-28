@@ -201,3 +201,172 @@ def test_no_new_code_and_no_second_job_while_working(ep):
     assert 'id' in api.save_from_ep(7, '')
     assert seen == [('working', '', 'Reading sounds, 1 of 1', True)] and type(api) is Api
     assert api.connection() == 'connected'
+
+
+# ---- make room ----------------------------------------------------------------------------
+
+@pytest.fixture
+def full(ep):
+    """Project 7 is saved. It uses sound 40 alone, and shares sound 41 with project 2."""
+    import struct
+
+    from ep133_mcp.protocol.projects import pack_project, unpack_project
+    api, d = ep
+    d.slots.discard(16)                             # the pretend device has no details for it
+    files = unpack_project(d.tars[7])
+    files['pads/b/p01'] = files['pads/b/p01'][:1] + struct.pack('<H', 41) + files['pads/b/p01'][3:]
+    d.tars[7] = pack_project(files)
+    other = unpack_project(d.tars[2])
+    other['pads/c/p01'] = files['pads/b/p01']
+    d.tars[2] = pack_project(other)
+
+    def delete(slot):
+        d.slots.discard(slot)
+        d.free += len(d.audio[slot])
+        return True
+    d.delete_slot = delete
+    api.saved = api.save_from_ep(7, 'Night drive')
+    return api, d
+
+
+def edit(d, project, name, change):
+    from ep133_mcp.protocol.projects import pack_project, unpack_project
+    files = unpack_project(d.tars[project])
+    files[name] = change(files[name])
+    d.tars[project] = pack_project(files)
+
+
+def refused(api, d, project=7, confirm=None):
+    """Clearing is refused and writes nothing; the answer."""
+    before = dict(d.tars), set(d.slots)
+    answer = api.clear_from_ep(project, confirm)
+    assert 'problem' in answer and (d.tars, d.slots) == before
+    return answer
+
+
+def test_clear_removes_the_project_and_only_its_own_sounds(full):
+    api, d = full
+    tars, slots, project = dict(d.tars), set(d.slots), d.tars[7]
+    asked = api.clear_from_ep(7)
+    assert (asked['name'], asked['remove'], asked['bytes'], asked['kept'], asked['kept_for']) == ('Night drive', 1, 400, 1, [2])
+    assert (d.tars, d.slots) == (tars, slots)                       # asking writes nothing
+    assert api.clear_from_ep(7, asked['confirm']) == {'cleared': True, 'removed': 1, 'freed': 400, 'free': d.free}
+    assert d.slots == slots - {40}
+    assert {n: t for n, t in d.tars.items() if n != 7} == {n: t for n, t in tars.items() if n != 7}
+    assert 'already empty' in refused(api, d)['problem']
+    back = api.load_to_ep(api.saved['id'], 7)                       # and the save brings it all back
+    assert api.load_to_ep(api.saved['id'], 7, back['confirm']) == {'loaded': True}
+    assert d.tars[7] == project and d.slots == slots
+
+
+def test_clear_refuses_what_is_not_saved(full):
+    import shutil
+
+    from ep133_mcp.safety.project_library import library_root
+    api, d = full
+    shutil.rmtree(library_root())
+    answer = refused(api, d)
+    assert answer['save'] and 'not in your library' in answer['problem']
+
+
+@pytest.mark.parametrize('name, change', [
+    ('patterns/a01', lambda b: b[:-2] + bytes([25, 0])),            # one note a little longer
+    ('pads/a/p07', lambda b: b[:16] + bytes([50]) + b[17:]),        # one pad quieter
+    ('settings', lambda b: b[:-1] + bytes([1]))])
+def test_clear_refuses_what_changed_since_the_save(full, name, change):
+    api, d = full
+    edit(d, 7, name, change)
+    answer = refused(api, d)
+    # Its only note: when that changes, nothing ties the project to the save any more.
+    said = 'not in your library' if name == 'patterns/a01' else 'not the same as your save \u201cNight drive\u201d'
+    assert answer['save'] and said in answer['problem']
+    api.save_from_ep(7, '')
+    assert api.clear_from_ep(7)['confirm']
+
+
+def test_clear_refuses_when_the_save_lacks_a_sound_as_it_is_now(full):
+    api, d = full
+    d.samples[40]['sound.pan'] = 5                                  # same audio, other setting
+    assert 'EP-133: loop.' in refused(api, d)['problem']
+    d.samples[40].pop('sound.pan')
+    assert api.clear_from_ep(7)['confirm']
+    d.upload_sample(40, 'loop', bytes(400), 2, 44100)               # other audio in the same place
+    assert refused(api, d)['save']
+
+
+def test_clear_refuses_a_sound_that_was_missing_when_saved(ep):
+    api, d = ep
+    d.slots.discard(40)
+    api.save_from_ep(7, '')
+    assert api.clear_from_ep(7)['remove'] == 0                      # still gone: nothing to lose
+    d.upload_sample(40, 'new here', bytes(10))
+    assert 'new here' in refused(api, d)['problem']
+
+
+def test_clear_refuses_the_open_project(full):
+    api, d = full
+    asked = api.clear_from_ep(7)
+    d.active = 7
+    assert 'Project 7 is open' in refused(api, d)['problem']
+    assert 'Project 7 is open' in refused(api, d, confirm=asked['confirm'])['problem']
+
+
+def test_clear_keeps_a_sound_the_open_project_only_plays_live(full):
+    """Its file on the EP-133 can be behind what its pads hold."""
+    api, d = full
+    d.pads[3, 'A', 1] = (40, 0)
+    asked = api.clear_from_ep(7)
+    assert (asked['remove'], asked['kept'], asked['kept_for']) == (0, 2, [2, 3])
+
+
+def test_clear_asks_again_when_another_project_starts_using_a_sound(full):
+    api, d = full
+    asked, tars = api.clear_from_ep(7), dict(d.tars)
+    edit(d, 5, 'pads/a/p07', lambda b: b[:1] + bytes([40, 0]) + b[3:])
+    again = api.clear_from_ep(7, asked['confirm'])
+    assert again['confirm'] != asked['confirm'] and again['remove'] == 0
+    assert d.tars[7] == tars[7] and 40 in d.slots
+
+
+def test_clear_knows_a_save_whose_sounds_moved(full):
+    api, d = full
+    d.upload_sample(40, 'in the way', bytes(10))
+    asked = api.load_to_ep(api.saved['id'], 5)
+    assert api.load_to_ep(api.saved['id'], 5, asked['confirm']) == {'loaded': True}
+    assert d.tars[5] != d.tars[7]
+    asked = api.clear_from_ep(5)
+    assert (asked['name'], asked['remove'], asked['kept']) == ('Night drive', 1, 1)
+
+
+def test_unplugged_while_emptying_the_project_keeps_its_sounds(full, ports):
+    from ep133_mcp.device import DeviceTimeout
+    api, d = full
+    asked, slots = api.clear_from_ep(7), set(d.slots)
+
+    def pulled(*a):
+        ports[:] = [[], []]
+        raise DeviceTimeout('no response')
+    d.write_project = pulled
+    problem = api.clear_from_ep(7, asked['confirm'])['problem']
+    assert 'came unplugged' in problem and 'sounds are still there' in problem and d.slots == slots
+
+
+def test_unplugged_while_removing_sounds_says_what_may_be_left(full, ports):
+    from ep133_mcp.device import DeviceTimeout
+    api, d = full
+    asked = api.clear_from_ep(7)
+
+    def pulled(*a):
+        ports[:] = [[], []]
+        d.greet = pulled
+        raise DeviceTimeout('no response')
+    d.delete_slot = pulled
+    answer = api.clear_from_ep(7, asked['confirm'])
+    assert answer['cleared'] and 'came unplugged' in answer['left'] and 40 in d.slots
+    assert api.connection() == 'unplugged'                          # and the app is free again
+
+
+def test_a_sound_the_ep_does_not_delete_is_not_called_gone(full):
+    api, d = full
+    d.delete_slot = lambda slot: False
+    assert 'may still take up room' in api.clear_from_ep(7, api.clear_from_ep(7)['confirm'])['left']

@@ -82,7 +82,8 @@ class Deleter:
                                      next_step="Re-read the library; it may already be gone.")
         return wanted
 
-    def delete(self, slots, backup_id, device, confirm=None):
+    def delete(self, slots, backup_id, device, confirm=None, progress=lambda done, total: None):
+        """progress(done, total) is called before each sound and after the last."""
         live = self.backups.require_current(backup_id, device)
         wanted = self.plan(slots, live)
         # The owner needs to recognise what goes, so the impact carries the device's own
@@ -111,7 +112,8 @@ class Deleter:
                                      operation="delete_samples")
         self.backups.invalidate()
         results = []
-        for entry in record["entries"]:
+        for done, entry in enumerate(record["entries"]):
+            progress(done, len(wanted))
             slot = entry["slot"]
             entry["status"] = "delete_attempted"
             self.journal.save(record)
@@ -130,6 +132,7 @@ class Deleter:
             self.journal.save(record)
             results.append(dict(entry))
         else:
+            progress(len(wanted), len(wanted))
             record["status"] = "deleted"
             self.journal.save(record)
         after = snapshot(device)

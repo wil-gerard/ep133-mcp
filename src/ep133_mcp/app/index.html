@@ -66,6 +66,7 @@ dialog .pill.go{background:var(--accent)}
 .player select{width:172px}
 .player button:disabled{opacity:.4;cursor:default}
 .strip{flex:none;min-height:118px;padding:14px 24px 16px;display:flex;align-items:center;gap:14px;background:var(--dark)}
+#clear{margin-left:auto}
 .dot{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--mute)}
 .strip b{display:block;font-size:20px;font-weight:600}
 .strip span{color:var(--mute)}
@@ -82,14 +83,14 @@ dialog .pill.go{background:var(--accent)}
 <div class="cards"></div>
 <div class="picked" hidden><p id="silent" role="status" hidden></p><p id="factory" hidden></p><div class="player"><button id="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor"/></svg></button><button id="back" aria-label="Previous scene">&#8592;</button><select id="part" aria-label="Scene or pattern"></select><button id="forward" aria-label="Next scene">&#8594;</button></div><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"><button id="load" class="pill go"></button></div>
 </main>
-<section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div></section>
+<section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div><button id="clear" class="pill"></button></section>
 </div>
 <dialog id="ask" aria-labelledby="ask-title"><form><h3 id="ask-title"></h3><div id="ask-text" role="status"></div><progress id="ask-bar" aria-label="Progress"></progress><input id="ask-name" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false"><div class="buttons"><button type="button" id="ask-close" class="pill"></button><button id="ask-go" class="pill go"></button></div></form></dialog>
 <script src="player.js"></script>
 <script>
 const WORDS = {
   connected: ['Connected', 'Your EP-133 is ready.'],
-  working: ['Working', 'Saving or loading. Keep your EP-133 connected.'],
+  working: ['Working', 'Saving, loading or clearing. Keep your EP-133 connected.'],
   busy: ['Busy', 'Claude or another tool is using your EP-133.'],
   unplugged: ['Unplugged', 'Connect your EP-133 by USB and switch it on.'],
   unknown: ["Can't check", 'Quit and reopen this app to try again.'],
@@ -307,7 +308,7 @@ async function saveAll() {
   }
 }
 
-// Save and load. One dialog asks, shows progress and tells how it went.
+// Save, load and clear. One dialog asks, shows progress and tells how it went.
 let slot = 1, working = false, go = null;
 
 function chooseSlot(n) {
@@ -315,6 +316,7 @@ function chooseSlot(n) {
   [...document.querySelector('.slots').children].forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n));
   $('save').textContent = `Save project ${n} from EP`;
   $('load').textContent = `Load into project ${n}`;
+  $('clear').textContent = `Clear project ${n}`;
 }
 
 document.querySelector('.slots').append(...Array.from({ length: 9 }, (_, i) => {
@@ -363,7 +365,7 @@ async function work(title, call) {
   }
 }
 
-function saveFromEp() {
+function saveFromEp(name = '') {
   const project = slot, title = `Save project ${project} from your EP-133`;
   const run = async () => {
     const answer = await work(title, () => pywebview.api.save_from_ep(project, $('ask-name').value));
@@ -375,7 +377,7 @@ function saveFromEp() {
     cards.scrollTop = 0;
     say(`Saved ${answer.name}.` + (answer.missing ? ` ${plural(answer.missing, 'sound')} it uses ${answer.missing === 1 ? 'was' : 'were'} not on your EP-133.` : ''));
   };
-  $('ask-name').value = '';
+  $('ask-name').value = name;
   ask(title, ['This only reads from your EP-133.'], 'Save', run, true);
 }
 
@@ -405,7 +407,30 @@ function loadToEp() {
   run();
 }
 
-$('save').onclick = saveFromEp;
+const megabytes = bytes => (bytes < 1e5 ? 'less than 0.1 MB' : `${(bytes / 1e6).toFixed(1)} MB`);
+
+function clearFromEp() {
+  const project = slot, title = `Clear project ${project} from your EP-133`;
+  const run = async confirm => {
+    const answer = await work(title, () => pywebview.api.clear_from_ep(project, confirm ?? null));
+    if (answer.save) return ask(title, [answer.problem], 'Save it', () => saveFromEp(answer.name));
+    if (answer.problem) return ask(title, [answer.problem], 'Try again', () => run());
+    if (answer.cleared) return ask(`Project ${project} is cleared`, [answer.left ?? (
+      (answer.removed ? `${plural(answer.removed, 'sound')} removed. ` : '') +
+      (answer.freed > 0 ? `${megabytes(answer.freed)} came back, so ` : '') +
+      `${megabytes(answer.free)} is free on your EP-133.`), 'Your save is still in the library.']);
+    const lines = [`Saved as \u201c${answer.name}\u201d, ${day(answer.saved_at)}.`];
+    if (answer.remove) lines.push(`This removes the project and ${plural(answer.remove, 'sound')}, about ${megabytes(answer.bytes)}.`);
+    else lines.push('This removes the project, but frees no room for sounds.');
+    if (answer.kept) lines.push(`${plural(answer.kept, 'sound')} ${answer.kept === 1 ? 'stays' : 'stay'} because ${answer.kept_for.length === 1 ? 'project' : 'projects'} ${answer.kept_for.join(', ')} ${answer.kept_for.length === 1 ? 'uses' : 'use'} ${answer.kept === 1 ? 'it' : 'them'} too.`);
+    if (confirm) lines.unshift('Something changed on your EP-133, so please check again.');
+    ask(title, lines, `Clear project ${project}`, () => run(answer.confirm));
+  };
+  run();
+}
+
+$('save').onclick = () => saveFromEp();
+$('clear').onclick = clearFromEp;
 $('load').onclick = loadToEp;
 $('ask-close').onclick = () => $('ask').close();
 $('ask').oncancel = e => { if (working) e.preventDefault(); };

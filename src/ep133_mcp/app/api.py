@@ -18,9 +18,11 @@ from ..device import DeviceError, DeviceSession
 from ..device.session import PORT_NAME, DeviceTimeout, DeviceUnavailable, lock_path
 from ..safety import saved_projects
 from ..safety.backup import BackupRegistry
+from ..safety.delete import Deleter
 from ..safety.errors import JournalError
 from ..safety.import_project import Importer
 from ..safety.journal import Journal, journal_root
+from ..safety.make_room import RoomMaker
 from ..safety.project_library import save_project
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
@@ -33,14 +35,17 @@ BUSY = 'Claude or another tool is using your EP-133. Try again when it is done.'
 class Api:
     def __init__(self) -> None:
         self._editing = threading.Lock()    # each page call runs on its own thread
-        self._working = threading.Lock()    # held for a whole save or load
+        self._working = threading.Lock()    # held for a whole save, load or clear
         self._step = {'text': '', 'done': 0, 'total': 0}
         # No backup is needed: a load asks first and keeps a private copy of the project it replaces.
-        self._importer = Importer(BackupRegistry(required=False), Journal(journal_root()))
+        # A clear needs a matching save instead.
+        backups, journal = BackupRegistry(required=False), Journal(journal_root())
+        self._importer = Importer(backups, journal)
+        self._room = RoomMaker(Deleter(backups, journal, confirm_required=False), journal)
         self._code = self._broken = _code()
 
     def connection(self) -> str:
-        """'connected', 'working' (this app is saving or loading), 'busy' (another of our tools has it)
+        """'connected', 'working' (this app is saving, loading or clearing), 'busy' (another of our tools has it)
         or 'unplugged'. Never opens the device."""
         if not _plugged_in():
             return "unplugged"
@@ -58,7 +63,7 @@ class Api:
             return 'waiting'
         working, editing = self._working, self._editing         # __init__ replaces them
         if not working.acquire(blocking=False):
-            return ''                       # never in the middle of a save or load
+            return ''                       # never in the middle of a save, load or clear
         try:
             with editing:
                 self.__class__ = _newest_api()
@@ -95,7 +100,7 @@ class Api:
             saved_projects.edit_save(save, note=note)
 
     def progress(self) -> dict:
-        """What the save or load is doing now: {'text', 'done', 'total'}; total 0 when it cannot be counted."""
+        """What the save, load or clear is doing now: {'text', 'done', 'total'}; total 0 when it cannot be counted."""
         return self._step
 
     def save_from_ep(self, project: int, name: str) -> dict:
@@ -137,10 +142,38 @@ class Api:
                                'incomplete on your EP-133. Load it again, or ask Claude to undo the load.'}
         return self._on_device(work)
 
+    def clear_from_ep(self, project: int, confirm: str | None = None) -> dict:
+        """Clear a saved project and the sounds only it uses. Without `confirm`, only say what would go.
+
+        {'confirm', 'name', 'saved_at', 'remove', 'bytes', 'kept', 'kept_for'}, {'cleared': True, 'removed',
+        'freed', 'free'}, {'cleared': True, 'left': words} when some of its sounds may remain, or {'problem'},
+        with 'save': True and 'name' when saving the project first would help.
+        """
+        def work(device):
+            self._show('Comparing it with your saved projects\u2026')
+            count = self._count('Removing sounds', 'Checking\u2026')
+            answer = self._room.clear(device, project, confirm, count)
+            if 'refused' in answer:
+                return _refused(project, answer)
+            if 'stopped' in answer:
+                _log.error('clear stopped: %s', answer['failure'])
+                why = '' if _plugged_in() else ' Your EP-133 came unplugged.'
+                if answer['stopped'] == 'project':
+                    return {'problem': f'The clearing stopped while emptying project {project}.{why} That project may be '
+                                       'incomplete on your EP-133, but its sounds are still there. Load your save into it.'}
+                return {'cleared': True, 'left': f'The clearing stopped while removing sounds.{why} Some sounds that only '
+                                                 'this project used may still take up room. Ask Claude to remove them.'}
+            if 'cleared' in answer:
+                return answer
+            return {'confirm': answer['confirm'], 'name': answer['name'], 'saved_at': answer['saved_at'],
+                    'remove': len(answer['remove']), 'bytes': sum(sound['bytes'] for sound in answer['remove']),
+                    'kept': answer['kept'], 'kept_for': answer['kept_for']}
+        return self._on_device(work)
+
     def _on_device(self, work) -> dict:
         """Run work(device), one at a time, and turn every failure into a plain {'problem'}."""
         if not self._working.acquire(blocking=False):
-            return {'problem': 'This app is already saving or loading.'}
+            return {'problem': 'This app is already working with your EP-133.'}
         try:
             self._show('Connecting\u2026')
             if not _plugged_in():
@@ -167,6 +200,23 @@ class Api:
             else:
                 self._show(after)
         return update
+
+
+def _refused(project, answer) -> dict:
+    """Why a project was not cleared, in plain words."""
+    why, name = answer['refused'], answer.get('name', '')
+    if why == 'open':
+        return {'problem': f'Project {project} is open on your EP-133, so it cannot be cleared. '
+                           'Open another project on the EP-133, then try again.'}
+    if why == 'empty':
+        return {'problem': f'Project {project} on your EP-133 is already empty.'}
+    if why == 'unsaved':
+        said = f'Project {project} is not in your library.'
+    elif why == 'changed':
+        said = f'Project {project} is not the same as your save \u201c{name}\u201d.'
+    else:
+        said = f'Your save \u201c{name}\u201d does not have these sounds as they are on your EP-133: {", ".join(answer["sounds"])}.'
+    return {'problem': f'{said} Save it first, then clear it. Nothing was changed.', 'save': True, 'name': name}
 
 
 def _newest_api() -> type:
@@ -196,9 +246,9 @@ def _plugged_in() -> bool:
 
 
 def _explain(error) -> str:
-    """Why a save or load stopped. All but a journal failure come before anything is written."""
+    """Why a save, load or clear stopped. All but a journal failure come before anything is written."""
     if isinstance(error, JournalError):
-        return 'The app could not keep its own record of the load, so it stopped. Check that your Mac has free space.'
+        return 'The app could not keep its own record of this, so it stopped. Check that your Mac has free space.'
     if not _plugged_in():
         return 'Your EP-133 came unplugged. Nothing was changed. Connect it and try again.'
     if isinstance(error, DeviceTimeout):

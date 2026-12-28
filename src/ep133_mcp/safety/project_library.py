@@ -56,7 +56,7 @@ def _reuse(saved, crc):
     return pcm if pcm is not None and zlib.crc32(pcm) == crc else None
 
 
-def _entry_name(name, slot):
+def entry_name(name, slot):
     """A name our own load accepts: printable ASCII, no path separator, at most MAX_NAME characters."""
     clean = ''.join(c if c.isascii() and c.isprintable() and c not in '/\\' else '_' for c in str(name or ''))
     return clean[:MAX_NAME] or f'{slot:03d}'
@@ -118,10 +118,10 @@ def save_project(device, project, name='', note='', root=None, progress=lambda d
             pcm = device.slot_pcm(slot)            # checked against the device's CRC
         else:
             reused += 1
-        entry_name = _entry_name(meta.get('name'), slot)
+        sound_name = entry_name(meta.get('name'), slot)
         wav = wav_bytes(pcm, meta)
-        parse_sound(entry_name, wav)               # refuse now, not when the owner loads it back
-        sounds[f'/sounds/{slot:03d} {entry_name}.wav'] = wav
+        parse_sound(sound_name, wav)               # refuse now, not when the owner loads it back
+        sounds[f'/sounds/{slot:03d} {sound_name}.wav'] = wav
         listing.append({'slot': slot, 'name': meta.get('name'), 'crc': meta['crc'], 'bytes': len(pcm),
                         'metadata': meta})
     progress(len(slots), len(slots))
