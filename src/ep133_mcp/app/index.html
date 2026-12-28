@@ -85,6 +85,9 @@ function show(state) {
 
 async function watch() {
   show(await pywebview.api.connection().catch(() => 'unknown'));
+  // Only in front: a restart brings the window forward.
+  if (document.hasFocus() && await pywebview.api.restart_if_changed(!playing && !saving).catch(() => false))
+    say('A new version is ready. It opens when you pause.');
   setTimeout(watch, 1000);
 }
 
@@ -338,10 +341,7 @@ window.addEventListener('pywebviewready', () => {
   watch();
   start();
   // Claude may have saved a project while the window was behind another.
-  window.addEventListener('focus', async () => {
-    await load().catch(() => {});
-    if (!playing && !saving) pywebview.api.restart_if_changed().catch(() => {});
-  });
+  window.addEventListener('focus', () => load().catch(() => {}));
 });
 </script>
 </body>

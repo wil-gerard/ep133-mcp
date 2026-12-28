@@ -85,11 +85,10 @@ def test_restarts_only_for_changed_code_that_loads(monkeypatch):
     monkeypatch.setattr(module.os, 'execv', lambda *a: restarts.append(a))
     api = Api()
     exit_code[0] = 0
-    api.restart_if_changed()
-    assert not restarts                 # nothing changed
+    assert not api.restart_if_changed(True) and not restarts        # nothing changed
     code['a.py'], exit_code[0] = 2, 1
-    api.restart_if_changed()
-    assert not restarts                 # half-written code
-    exit_code[0] = 0
-    api.restart_if_changed()
+    assert not api.restart_if_changed(True) and not restarts        # half-written code
+    code['a.py'], exit_code[0] = 3, 0
+    assert api.restart_if_changed(False) and not restarts           # a project is playing
+    api.restart_if_changed(True)
     assert len(restarts) == 1

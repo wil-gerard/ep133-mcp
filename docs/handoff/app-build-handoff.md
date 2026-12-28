@@ -119,8 +119,10 @@ How the app works, learned the hard way:
   never sees the EP-133 come and go.
 - `Api.connection()` never opens the device or takes its lock. Keep it that way. This
   page needs no device at all.
-- After a code change, the app restarts itself when the owner clicks back into its window, unless a
-  project is playing or the new code does not load (`Api.restart_if_changed`). No need to make
+- After a code change, the app restarts itself within about a second while its window is in front, unless
+  the new code does not load (`Api.restart_if_changed`). While a project plays it waits for pause and
+  says so. A general file watcher such as `watchfiles` would restart on every half-finished edit,
+  interrupt the music and keep running after the app is quit. No need to make
   the icon again.
 - A screenshot can be blank when the window is on another desktop. Bring it over first.
 - A pretend device or a script is not the last word: ask the owner to try the real thing.
