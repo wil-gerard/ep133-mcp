@@ -33,3 +33,16 @@ sources play the same notes. Scripts and the listening page are in
 
 One pattern, one seed and generated synths. Shares say where a sound went, not how clean it is.
 The six-part models and chopped breaks are untested. The owner has not listened yet.
+
+## Owner's ears, 2026-12-28
+
+- Something About Us: the slap bass keeps its low notes in `bass`; the plucked ones are in `other`. The acid
+  line's split, on a real song.
+- Retrograde: wants the synth on its own line. Backlog task `sr3shznr` holds the options looked up.
+- Likes the drums, bass and vocals. Keep htdemucs for now.
+
+## Matching by tone (`e0zjmpx4`)
+
+`freesound.tone_distance` compares bands over time after tuning the candidate to the song's note: RMS dB,
+0 is the same, independent of the other candidates. Tried on 383 sounds already on the Mac, the best match per
+song sound scored 4.9 to 13.7 dB. No cut-off for "close" yet: it needs the owner's judgement by ear.

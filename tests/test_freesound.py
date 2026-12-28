@@ -218,6 +218,64 @@ def test_reference_kit_picks_the_nearest_sound(tmp_path, monkeypatch):
     assert all('distance_from_reference' in s for s in record['slices'])
 
 
+def voice(midi, partials, seconds=0.8, attack=0.002, tau=0.4):
+    """A note with the given harmonic strengths, attack and fade."""
+    t = np.arange(int(RATE * seconds)) / RATE
+    f = 440.0 * 2 ** ((midi - 69) / 12)
+    y = sum(a * np.sin(2 * np.pi * f * (k + 1) * t) for k, a in enumerate(partials))
+    return 0.5 * y / np.abs(y).max() * np.minimum(1, t / attack) * np.exp(-t / tau)
+
+
+SAW = [1 / k for k in range(1, 25)]
+SINE = [1.0]
+
+
+def pitched_kit(tmp_path, monkeypatch, cls, note, target, sounds):
+    query = {'bass': 'bass', 'melodic': 'synth stab'}[cls]
+    install(monkeypatch, FakeFreesound(tmp_path, {query: sounds}))
+    ref_dir = tmp_path / 'ref'
+    ref_dir.mkdir()
+    sf.write(str(ref_dir / 'target.wav'), target.astype(np.float32), RATE, subtype='PCM_16')
+    (ref_dir / 'kit.json').write_text(json.dumps({'slices': [
+        {'pad': 1, 'class': cls, 'note': note, 'path': str(ref_dir / 'target.wav')}]}))
+    return fs.freesound_kit(want=[cls], kit=str(ref_dir / 'kit.json'), out=str(tmp_path / 'kit'))['slices'][0]
+
+
+@pytest.mark.parametrize('cls, note', [('bass', 40), ('melodic', 64)])
+def test_tone_beats_note_and_the_slice_is_tuned(tmp_path, monkeypatch, cls, note):
+    s = pitched_kit(tmp_path, monkeypatch, cls, note, voice(note, SAW),
+                    [(1, 'Same note, dull', CC0, voice(note, SINE)), (2, 'Right tone', CC0, voice(note + 5, SAW))])
+    assert s['freesound_id'] == 2
+    assert s['note'] == note and s['retuned_semitones'] == -5
+    y, sr = fs.load_mono(fs.Path(s['path']))
+    heard = kit_module.pitched_onsets(y, sr, [0.0], [0.5], kit_module.PITCH_RANGES[cls])
+    assert heard[0]['midi'] == note
+
+
+def test_attack_and_fade_count(tmp_path, monkeypatch):
+    s = pitched_kit(tmp_path, monkeypatch, 'melodic', 60, voice(60, SAW, tau=0.08),
+                    [(1, 'Slow swell', CC0, voice(60, SAW, attack=0.4, tau=2.0)),
+                     (2, 'Short pluck', CC0, voice(60, SAW, tau=0.08))])
+    assert s['freesound_id'] == 2
+
+
+def test_a_reference_cut_short_does_not_punish_a_longer_sound():
+    whole = voice(60, SAW)
+    assert fs.tone_distance(whole[:int(0.15 * RATE)], RATE, whole, RATE) < 1.0
+
+
+def test_tone_distance_does_not_depend_on_loudness_or_the_other_candidates():
+    saw, sine = voice(60, SAW), voice(60, SINE)
+    assert fs.tone_distance(saw, RATE, saw * 0.1, RATE) < 0.5
+    assert fs.tone_distance(saw, RATE, sine, RATE) > 5
+
+
+def test_a_note_too_far_to_retune_loses(tmp_path, monkeypatch):
+    s = pitched_kit(tmp_path, monkeypatch, 'melodic', 48, voice(48, SAW),
+                    [(1, 'Two octaves up', CC0, voice(72, SAW)), (2, 'In reach', CC0, voice(50, SINE))])
+    assert s['freesound_id'] == 2
+
+
 def test_clip_without_extract_kit_is_refused(tmp_path, monkeypatch):
     install(monkeypatch, FakeFreesound(tmp_path, catalogue()))
     with pytest.raises(InvalidReference, match='Reference kit not found'):

@@ -15,7 +15,10 @@ Choice: with a reference kit (kit.json from extract_kit, or the clip it was cut
 from), each drum pad takes the candidate whose whole sound is nearest the
 reference slice of the same class - spectral centroid, flatness and low-band
 energy, z-scored over the candidates and the reference - and each bass/melodic
-pad the candidate whose pyin note is nearest the reference note. Without one,
+pad the candidate that sounds most like the reference slice once both play the
+same note (tone_distance). The chosen slice is written already tuned to that
+note, up to MAX_RETUNE semitones away. A reference without audio compares the
+notes alone. Without a reference,
 Freesound's own relevance order stands, voiced candidates first for pitched
 pads. A sound is used once per kit.
 
@@ -61,6 +64,11 @@ MAX_SOURCE_S = 3.0
 TRIM_LEAD_DB = -40.0
 TRIM_TAIL_DB = -50.0
 PRE_ROLL_S = 0.002
+MAX_RETUNE = 12                # semitones, the EP-133's own pad range; further sounds like another instrument
+TONE_BANDS = 32
+TONE_TOP_HZ = 10000.0
+TONE_HOP_S = 0.01
+TONE_FLOOR_DB = -50.0          # quieter than this under the sound's loudest band counts as silence
 PREVIEW = "preview-hq-ogg"
 FIELDS = "id,name,username,license,url,duration,previews"
 DEFAULT_QUERY = {"kick": "kick drum", "snare": "snare drum", "hat": "closed hihat", "perc": "percussion hit",
@@ -225,6 +233,44 @@ def sound_features(y, sr: int) -> tuple[float, float, float]:
     return math.log2(max(centroid, 1.0)), flatness, low
 
 
+def _tone_picture(y, sr: float, seconds: float):
+    """Bands over time in dB under the loudest, from the attack on; silence after the sound ends."""
+    import librosa
+    import numpy as np
+
+    level = np.abs(y)
+    first = int(np.argmax(level >= 0.1 * level.max())) if len(y) else 0
+    y = np.asarray(y[first:first + int(seconds * sr)], dtype=np.float32)
+    y = np.pad(y, (0, max(0, int(seconds * sr) - len(y))))
+    power = librosa.feature.melspectrogram(y=y, sr=sr, n_fft=int(0.046 * sr), hop_length=int(TONE_HOP_S * sr),
+                                           n_mels=TONE_BANDS, fmin=30.0, fmax=TONE_TOP_HZ)
+    db = 10 * np.log10(power / max(float(power.max()), 1e-20) + 1e-20)
+    return np.maximum(db, TONE_FLOOR_DB)
+
+
+def tone_distance(target, target_sr: float, y, sr: float) -> float:
+    """How different two sounds are in tone, attack and fade: RMS dB over bands and time, 0 is the same.
+
+    Loudness is ignored, and the scale does not depend on the other candidates. Only the target's
+    own length is compared, because a slice from a song is cut at the next note. A sound to be
+    judged at another pitch is passed with a scaled sample rate, as a sampler would play it."""
+    import numpy as np
+
+    seconds = min(max(len(target) / target_sr, 0.05), MAX_SLICE_S)
+    a, b = _tone_picture(target, target_sr, seconds), _tone_picture(y, sr, seconds)
+    n = min(a.shape[1], b.shape[1])
+    heard = np.maximum(a[:, :n], b[:, :n]) > TONE_FLOOR_DB      # silence in both says nothing
+    return float(np.sqrt(np.mean(np.square(a[:, :n] - b[:, :n])[heard]))) if heard.any() else 0.0
+
+
+def retune(candidate: dict, target: dict | None) -> int | None:
+    """Semitones from the candidate's note to the target's; None when unknown or out of reach."""
+    if not target or target.get("note") is None or candidate["note"] is None:
+        return None
+    shift = target["note"] - candidate["note"]
+    return shift if abs(shift) <= MAX_RETUNE else None
+
+
 def measure(sound: dict, cls: str, path: Path) -> dict | None:
     y, sr = load_mono(path)
     bounds = trim_bounds(y, sr)
@@ -266,6 +312,8 @@ def load_reference(clip: str | None, kit: str | None) -> dict | None:
         if s["class"] in DRUM_CLASSES + ("perc",) and s.get("path") and Path(s["path"]).is_file():
             y, sr = load_mono(Path(s["path"]))
             entry["features"] = sound_features(y, sr)
+        elif s["class"] in PITCH_RANGES and s.get("path") and Path(s["path"]).is_file():
+            entry["audio"] = load_mono(Path(s["path"]))
         reference.setdefault(s["class"], []).append(entry)
     return {"kit": str(path), "clip": record.get("clip"), "bpm": record.get("bpm"), "key": record.get("key"),
             "classes": reference}
@@ -275,6 +323,17 @@ def rank(candidates: list[dict], cls: str, target: dict | None) -> list[tuple[fl
     """Candidates best first with their distance to the target (None without one)."""
     import numpy as np
 
+    if target and cls in PITCH_RANGES and target.get("audio") is not None:
+        y, sr = target["audio"]
+        scored = []
+        for c in candidates:
+            shift = retune(c, target)
+            if shift is None and target.get("note") is not None:
+                scored.append((math.inf, c))
+                continue
+            sound = c["y"][int(c["start"] * c["sr"]):int(c["end"] * c["sr"])]
+            scored.append((tone_distance(y, sr, sound, c["sr"] * 2 ** ((shift or 0) / 12)), c))
+        return sorted(scored, key=lambda item: item[0])
     if target and cls in PITCH_RANGES and target.get("note") is not None:
         scored = [(abs(c["note"] - target["note"]) if c["note"] is not None else math.inf, c) for c in candidates]
         return sorted(scored, key=lambda item: item[0])
@@ -392,7 +451,11 @@ def freesound_kit(want=None, vibe: str = "", queries=None, licenses=None, clip: 
         sound = c["sound"]
         used.add(sound["id"])
         stem = f"{pad:02d}_{cls}"
-        written = write_slice(c["y"], c["sr"], c["start"], c["end"], folder / f"{stem}.wav")
+        shift = retune(c, target) if cls in PITCH_RANGES else None
+        rate = c["sr"] * 2 ** ((shift or 0) / 12)        # playing it faster or slower is what tunes it
+        start, end = c["start"] * c["sr"] / rate, c["end"] * c["sr"] / rate
+        written = write_slice(c["y"], rate, start, min(end, start + MAX_SLICE_S), folder / f"{stem}.wav")
+        written["source_s"] = [round(t * rate / c["sr"], 4) for t in written["source_s"]]
         license_url = sound["license"]
         attribution = attribution_text(sound, sound["license_name"], license_url)
         obligations = LICENSES[sound["license_key"]]["obligations"]
@@ -401,14 +464,16 @@ def freesound_kit(want=None, vibe: str = "", queries=None, licenses=None, clip: 
             "url": sound["url"], "license": sound["license_name"], "license_url": license_url,
             "license_policy_key": sound["license_key"], "obligations": obligations, "attribution": attribution,
             "preview_url": sound["previews"][PREVIEW], "processed_from": "HQ Ogg preview (lossy), trimmed, "
-            f"levelled by loudness (peak-capped), {DEVICE_RATE} Hz mono 16-bit", "source_s": written["source_s"],
+            f"levelled by loudness (peak-capped), {DEVICE_RATE} Hz mono 16-bit"
+            + (f", retuned {shift:+d} semitones" if shift else ""), "source_s": written["source_s"],
             "query": pad_query[pad], "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         sidecar_path = folder / f"{stem}.json"
         sidecar_path.write_text(json.dumps(sidecar, indent=2) + "\n")
         if obligations:
             credits.append(attribution)
-        slices.append({"pad": pad, "class": cls, "note": c["note"], **written,
+        slices.append({"pad": pad, "class": cls, "note": c["note"] + (shift or 0) if c["note"] is not None else None,
+                       **written, **({"retuned_semitones": shift} if shift else {}),
                        "source": "freesound", "freesound_id": sound["id"], "name": sound["name"],
                        "author": sound["username"], "url": sound["url"], "license": sound["license_name"],
                        "attribution": attribution, "sidecar": str(sidecar_path), "query": pad_query[pad],
