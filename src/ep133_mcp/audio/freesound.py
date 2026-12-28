@@ -164,8 +164,8 @@ def _get(url: str, headers: dict[str, str], what: str) -> bytes:
                           next_step="Check the network connection and retry.") from e
 
 
-def search(query: str, policy: list[str], key: str) -> list[dict]:
-    params = {"query": query, "filter": f"{license_filter(policy)} duration:[* TO {MAX_SOURCE_S:g}]",
+def search(query: str, policy: list[str], key: str, most: float = MAX_SOURCE_S) -> list[dict]:
+    params = {"query": query, "filter": f"{license_filter(policy)} duration:[* TO {most:g}]",
               "fields": FIELDS, "page_size": SEARCH_PAGE}
     body = _get(f"{API_ROOT}/search/?{urlencode(params)}", {"Authorization": f"Token {key}"}, "search")
     try:
@@ -202,8 +202,8 @@ def load_mono(path: Path):
     return np.ascontiguousarray(mono), int(sr)
 
 
-def trim_bounds(y, sr: int) -> tuple[float, float] | None:
-    """(start_s, end_s) of the sound: lead silence and tail cut, at most MAX_SLICE_S. None if silent."""
+def trim_bounds(y, sr: int, most: float = MAX_SLICE_S) -> tuple[float, float] | None:
+    """(start_s, end_s) of the sound: lead silence and tail cut, at most `most` seconds. None if silent."""
     import numpy as np
 
     level = np.abs(y)
@@ -213,7 +213,7 @@ def trim_bounds(y, sr: int) -> tuple[float, float] | None:
     lead = np.flatnonzero(level >= peak * 10 ** (TRIM_LEAD_DB / 20))
     tail = np.flatnonzero(level >= peak * 10 ** (TRIM_TAIL_DB / 20))
     start = max(0, int(lead[0]) - int(PRE_ROLL_S * sr))
-    end = min(int(tail[-1]) + 1, start + int(MAX_SLICE_S * sr))
+    end = min(int(tail[-1]) + 1, start + int(most * sr))
     return start / sr, end / sr
 
 
@@ -241,9 +241,9 @@ def tone_distance(target, target_sr: float, y, sr: float) -> float:
     judged at another pitch is passed with a scaled sample rate, as a sampler would play it."""
     import numpy as np
 
-    seconds = min(max(len(target) / target_sr, 0.05), MAX_SLICE_S)
+    seconds = max(len(target) / target_sr, 0.05)
     if len(target) and np.abs(target[-int(0.02 * target_sr):]).max() < 10 ** (ENDED_DB / 20) * np.abs(target).max():
-        seconds = MAX_SLICE_S
+        seconds = max(seconds, MAX_SLICE_S)
     a, b = _tone_picture(target, target_sr, seconds), _tone_picture(y, sr, seconds)
     n = min(a.shape[1], b.shape[1])
     heard = np.maximum(a[:, :n], b[:, :n]) > TONE_FLOOR_DB      # silence in both says nothing
@@ -258,9 +258,9 @@ def retune(candidate: dict, target: dict | None) -> int | None:
     return shift if abs(shift) <= MAX_RETUNE else None
 
 
-def measure(sound: dict, cls: str, path: Path) -> dict | None:
+def measure(sound: dict, cls: str, path: Path, most: float = MAX_SLICE_S) -> dict | None:
     y, sr = load_mono(path)
-    bounds = trim_bounds(y, sr)
+    bounds = trim_bounds(y, sr, most)
     if bounds is None:
         return None
     start, end = bounds
@@ -269,7 +269,7 @@ def measure(sound: dict, cls: str, path: Path) -> dict | None:
     if cls in PITCH_RANGES:
         import numpy as np
 
-        notes = pitched_onsets(y, sr, [start], np.asarray([end - start]), PITCH_RANGES[cls])
+        notes = pitched_onsets(y, sr, [start], np.asarray([min(end - start, MAX_SLICE_S)]), PITCH_RANGES[cls])
         if notes:
             measured["note"], measured["pitch_confidence"] = notes[0]["midi"], notes[0]["confidence"]
     return measured
@@ -339,11 +339,11 @@ def distinct(ranked: list[tuple[float | None, dict]], count: int) -> list[tuple[
     return chosen
 
 
-def tuned_bounds(c: dict, shift: int | None) -> tuple[float, float, float]:
+def tuned_bounds(c: dict, shift: int | None, most: float = MAX_SLICE_S) -> tuple[float, float, float]:
     """(rate, start_s, end_s) that play the candidate `shift` semitones away: faster or slower."""
     rate = c["sr"] * 2 ** ((shift or 0) / 12)
     start, end = c["start"] * c["sr"] / rate, c["end"] * c["sr"] / rate
-    return rate, start, min(end, start + MAX_SLICE_S)
+    return rate, start, min(end, start + most)
 
 
 # --- entry point -------------------------------------------------------------------------

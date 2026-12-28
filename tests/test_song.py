@@ -114,7 +114,7 @@ def test_a_sound_is_built_with_the_notes_of_the_song(home, monkeypatch):
     assert found['matches'][0]['name'] == 'Built sound' and 'C4' in found['matches'][0]['about']
     for match in found['matches']:
         y, sr = sf.read(io.BytesIO(base64.b64decode(match['audio'])))
-        assert len(y) == pytest.approx(sr / 2, abs=50) and 0.05 < np.abs(y).max() < 1
+        assert 0.05 < np.abs(y).max() < 1
     assert 'Only bass and synth' in api.find_sounds('build', parts['section'], 'kick', 0.0, 0.5, '')['problem']
 
 
@@ -124,6 +124,18 @@ def test_notes_are_read_from_a_sound(notes):
     found = build.find_notes(y, build.RATE)
     assert found[0] == notes[0]
     assert {n % 12 for n in found} == {n % 12 for n in notes}
+
+
+def test_a_built_sound_goes_on_after_a_short_pick(home, monkeypatch):
+    held, dying = [.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, .5, 1, 0], [.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, -1, 0, 0]
+    api = Api()
+    _, parts = split(api, home)
+    for settings, least, most in ((held, 3.5, 4.0), (dying, 0.2, 1.0)):
+        monkeypatch.setattr(build, 'build', lambda y, rate, notes, *a: (settings, [0] * len(notes), 0.0))
+        found = api.find_sounds('build', parts['section'], 'synth', 1.0, 1.25, '')
+        y, sr = sf.read(io.BytesIO(base64.b64decode(found['matches'][0]['audio'])))
+        assert least < len(y) / sr <= most
+        assert np.abs(y[-int(.01 * sr):]).max() < .1 * np.abs(y).max()      # rings out, no sudden stop
 
 
 def test_drums_that_do_not_split_leave_the_other_parts(home, monkeypatch):

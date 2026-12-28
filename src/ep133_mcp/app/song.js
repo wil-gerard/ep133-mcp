@@ -2,14 +2,14 @@
 const PART_NAMES = { kick: ['Kick', '#E88B66'], snare: ['Snare', '#E88B66'], hat: ['Hat', '#E88B66'], bass: ['Bass', '#8FA0E6'],
   synth: ['Synths and samples', '#74C7B2'], both: ['Bass and synths', '#BFC76A'], vocals: ['Vocals', '#DB98BE'] };
 const FROM = {           // the button, what it does, and what to say with answers and without
-  build: ['Build this sound', 'Makes a synth sound like your pick, in about half a minute.',
+  build: ['Build this sound', 'Makes a synth sound like your pick, in about half a minute. It can last longer than the pick.',
     () => 'Built to sound like your pick. Say whether it is close.', 'No sound could be built from this. Pick another spot.'],
   library: ['Search your library', 'Looks through the sounds you saved on this Mac.',
     n => `The closest of the ${n} sounds in your library. Say which are close.`, 'Your library has nothing like this.'],
   freesound: ['Search Freesound', 'Looks for free sounds online. One or two words work best.',
     n => `The closest of ${n} free sounds. Say which are close.`, 'Freesound found nothing for this. Try one or two plain words.'],
 };
-const NEAR = 40, LONGEST = 30, SHORTEST = .05;       // seconds shown in the close view, and the limits of a section and a pick
+const NEAR = 40, LONGEST = 30, SHORTEST = .05, PICK = 4;       // seconds shown in the close view, and the limits of a section and a pick
 let song = null, from = 0, box = [0, 8], parts = [], section = null, part = null, spot = null, songBusy = false;
 let origin = 'build', found = {};       // found: the rows and words of each origin, for this pick
 let voice = null;       // what is sounding: {source, at, offset, length, loop, redraw, key}
@@ -238,7 +238,7 @@ async function split() {
   $('song-parts').replaceChildren(...parts.map(partRow));
   choosePartRow(parts.find(p => p.part === 'synth') ?? parts[0]);
   songSay((answer.missing ? 'The kick, snare and hat could not be split. ' : '') +
-    'Click a part to choose it. Click its shape to listen from there, or drag over the one sound you want.');
+    'Click a part to choose it. Click its shape to listen from there, or drag over one note, from its start to the next one.');
 }
 
 function partRow(p) {
@@ -255,7 +255,7 @@ function partRow(p) {
       spot = p.spot = range;
       forget();
       drawPart(p);
-    }, [SHORTEST, 1],
+    }, [SHORTEST, PICK],
     time => {
       if (p !== part) choosePartRow(p);
       playPart(p, time);

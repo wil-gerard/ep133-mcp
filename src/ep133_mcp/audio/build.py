@@ -14,6 +14,7 @@ import time
 FIT_RATE = 22050
 RATE = 44100
 BUILD_S = 25.0
+FIT_S = 1.5                     # a longer sound is judged by its start, or there is time for too few tries
 MAX_NOTES = 6
 LOW_NOTE, HIGH_NOTE = 24, 96
 FLOOR_DB = -45.0
@@ -60,8 +61,8 @@ def _low_pass(x, hz: float, resonance: float, rate: int):
     return x
 
 
-def render(settings, notes: list[int], levels, seconds: float, rate: int = RATE):
-    """The sound at these notes, levels in dB."""
+def render(settings, notes: list[int], levels, seconds: float, rate: int = RATE, ring: float = .01):
+    """The sound at these notes, levels in dB, fading to nothing over its last `ring` seconds."""
     import numpy as np
 
     saw, cents, cut, q, drive, wet, delay, sweep, speed, attack, fade, held, opens = settings
@@ -81,7 +82,7 @@ def render(settings, notes: list[int], levels, seconds: float, rate: int = RATE)
         behind = (delay + sweep * (1 + np.sin(2 * math.pi * speed * t)) / 2) / 1000 * rate
         k = np.arange(n)
         x = x + wet * np.interp(k - behind, k, x, left=0)
-    shape = np.minimum(1, t / 10 ** attack) * (held + (1 - held) * falling) * np.minimum(1, (seconds - t) / .01)
+    shape = np.minimum(1, t / 10 ** attack) * (held + (1 - held) * falling) * np.minimum(1, (seconds - t) / ring)
     return x * shape
 
 
@@ -173,7 +174,7 @@ def build(y, rate: int, notes: list[int], seconds: float, step=lambda text: None
     import numpy as np
     from scipy.optimize import differential_evolution
 
-    target = np.asarray(librosa.resample(np.asarray(y, dtype=np.float32), orig_sr=rate, target_sr=FIT_RATE), dtype=np.float64)
+    target = np.asarray(librosa.resample(np.asarray(y[:int(FIT_S * rate)], dtype=np.float32), orig_sr=rate, target_sr=FIT_RATE), dtype=np.float64)
     length = len(target) / FIT_RATE
     picture = _Picture(len(target))
     goal = picture(target)

@@ -41,7 +41,9 @@ QUERIES = {"kick": ("kick drum one shot", "808 kick", "house kick"),
            "bass": ("synth bass note", "bass one shot", "sub bass note"),
            "melodic": ("synth stab", "synth one shot", "analog synth note")}
 MAX_SECTION_S = 30.0
+MAX_SOUND_S = 4.0            # a pick, and every sound offered for it
 OPTIONS = 6
+RING_S = 0.3
 _measured: dict[tuple[int, str], dict | None] = {}      # working out a note takes a fifth of a second
 _measuring = threading.Lock()
 
@@ -187,7 +189,7 @@ def _measure(sound: dict, cls: str) -> dict | None:
     key = (sound["id"], cls)
     if key not in _measured:
         try:
-            _measured[key] = fs.measure(sound, cls, fs.fetch_preview(sound))
+            _measured[key] = fs.measure(sound, cls, fs.fetch_preview(sound), MAX_SOUND_S)
         except (AudioError, OSError, RuntimeError):     # one sound that does not arrive does not stop the rest
             return None
     return _measured[key]
@@ -200,7 +202,7 @@ def _target(section: str, part: str, start: float, end: float):
     if part not in CLASS:
         raise InvalidReference("Sounds cannot be found for this part", observed=part, next_step="Pick another part.")
     y, sr = fs.load_mono(_part_file(section, part))
-    end = min(end, start + MAX_SLICE_S, len(y) / sr)
+    end = min(end, start + MAX_SOUND_S, len(y) / sr)
     segment = y[int(max(0.0, start) * sr):int(end * sr)]
     if len(segment) < 0.03 * sr or not np.abs(segment).max() > 1e-4:
         raise InvalidReference("There is no sound there", observed=[start, end], next_step="Pick another spot.")
@@ -215,7 +217,7 @@ def _closest(segment, sr: int, cls: str, candidates: list[dict], step) -> dict:
     """{'note', 'target', 'searched', 'matches'}: the closest candidates that really differ, tuned to the target."""
     note = None
     if cls in PITCH_RANGES:
-        found = pitched_onsets(segment, sr, [0.0], [len(segment) / sr], PITCH_RANGES[cls])
+        found = pitched_onsets(segment, sr, [0.0], [min(len(segment) / sr, MAX_SLICE_S)], PITCH_RANGES[cls])
         note = found[0]["midi"] if found else None
     target = {"note": note, "audio": (segment, sr)}
     step("Comparing them\u2026")
@@ -223,7 +225,7 @@ def _closest(segment, sr: int, cls: str, candidates: list[dict], step) -> dict:
     matches = []
     for distance, c in fs.distinct(ranked, OPTIONS):
         shift = fs.retune(c, target)
-        rate, a, b = fs.tuned_bounds(c, shift)
+        rate, a, b = fs.tuned_bounds(c, shift, MAX_SOUND_S)
         sound = c["sound"]
         matches.append({"id": sound["id"], "name": sound["name"], "about": sound["about"],
                         "distance": round(distance, 1), "retuned": shift or 0, "audio": _flac(cut_slice(c["y"], rate, a, b)[0])})
@@ -243,7 +245,7 @@ def find_matches(section: str, part: str, start: float, end: float, words: str =
     queries = (words, f"{words} one shot") if words else QUERIES[cls]
     sounds = {}
     with ThreadPoolExecutor(3) as pool:
-        for rows in pool.map(lambda query: fs.search(query, ["cc0"], key), queries):
+        for rows in pool.map(lambda query: fs.search(query, ["cc0"], key, MAX_SOUND_S), queries):
             for sound in rows:
                 if fs.classify_license(sound.get("license"))[0] == "cc0" and (sound.get("previews") or {}).get(fs.PREVIEW):
                     sounds[sound["id"]] = {**sound, "about": f"by {sound['username']}"}
@@ -295,7 +297,7 @@ def find_in_library(section: str, part: str, start: float, end: float, step=lamb
         except RuntimeError:
             continue
         y = y.mean(axis=1)
-        bounds = fs.trim_bounds(y, rate)
+        bounds = fs.trim_bounds(y, rate, MAX_SOUND_S)
         if bounds is None:
             continue
         begin, stop = bounds
@@ -304,7 +306,7 @@ def find_in_library(section: str, part: str, start: float, end: float, step=lamb
             known = f"{content} {cls}"
             if known not in notes:
                 step(f"Listening to your library, {i + 1} of {len(sounds)}. This is only slow the first time.")
-                found = pitched_onsets(y, rate, [begin], [stop - begin], PITCH_RANGES[cls])
+                found = pitched_onsets(y, rate, [begin], [min(stop - begin, MAX_SLICE_S)], PITCH_RANGES[cls])
                 notes[known] = found[0]["midi"] if found else None
                 new += 1
             note = notes[known]
@@ -319,7 +321,10 @@ def find_in_library(section: str, part: str, start: float, end: float, step=lamb
 
 
 def build_sound(section: str, part: str, start: float, end: float, step=lambda text: None) -> dict:
-    """A synth sound made to measure like part[start:end]: as it is in the song, and one note of it for a pad."""
+    """A synth sound made to measure like part[start:end]: as it is in the song, and one note of it for a pad.
+
+    A pick ends where the next note begins, not where its sound would. So both go on as they were going, until
+    they die away or for MAX_SOUND_S, and then ring out."""
     import librosa
 
     segment, sr, cls = _target(section, part, start, end)
@@ -328,8 +333,9 @@ def build_sound(section: str, part: str, start: float, end: float, step=lambda t
                                next_step="Use your library or Freesound for drums.")
     step("Finding the notes\u2026")
     notes = build.find_notes(segment, sr)
+    if cls == "bass":
+        notes = notes[:1]               # one note at a time; the ones above it are its overtones
     settings, levels, _ = build.build(segment, sr, notes, build.BUILD_S, step)
-    length = len(segment) / sr
     names = [librosa.midi_to_note(note, unicode=False) for note in notes]
     loudest = notes[levels.index(max(levels))]
     made = [("Built sound", f"Plays {', '.join(names)}", notes, levels)]
@@ -337,10 +343,11 @@ def build_sound(section: str, part: str, start: float, end: float, step=lambda t
         made.append(("One note of it", f"{librosa.midi_to_note(loudest, unicode=False)}, to play your own notes with", [loudest], [0]))
     matches = []
     for i, (name, about, play, loud) in enumerate(made):
-        y = build.render(settings, play, loud, length)
+        y = build.render(settings, play, loud, MAX_SOUND_S, ring=RING_S)
+        y = y[:int(fs.trim_bounds(y, build.RATE, MAX_SOUND_S)[1] * build.RATE)]
         matches.append({"id": f"built {i}", "name": name, "about": about, "retuned": 0,
                         "distance": round(fs.tone_distance(segment, sr, y, build.RATE), 1),
-                        "audio": _flac(cut_slice(y, build.RATE, 0, length)[0])})
+                        "audio": _flac(cut_slice(y, build.RATE, 0, len(y) / build.RATE)[0])})
     return _answer(segment, sr, note=None, searched=1, matches=matches)
 
 
