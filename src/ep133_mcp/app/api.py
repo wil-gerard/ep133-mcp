@@ -142,8 +142,8 @@ class Api:
                                'incomplete on your EP-133. Load it again, or ask Claude to undo the load.'}
         return self._on_device(work)
 
-    def clear_from_ep(self, project: int, confirm: str | None = None) -> dict:
-        """Clear a saved project and the sounds only it uses. Without `confirm`, only say what would go.
+    def clear_from_ep(self, project: int, confirm: str | None = None, keep_sounds: bool = False) -> dict:
+        """Clear a saved project and, unless keep_sounds, the sounds only it uses. Without `confirm`, only say what would go.
 
         {'confirm', 'name', 'saved_at', 'remove', 'bytes', 'kept', 'kept_for'}, {'cleared': True, 'removed',
         'freed', 'free'}, {'cleared': True, 'left': words} when some of its sounds may remain, or {'problem'},
@@ -152,7 +152,7 @@ class Api:
         def work(device):
             self._show('Comparing it with your saved projects\u2026')
             count = self._count('Removing sounds', 'Checking\u2026')
-            answer = self._room.clear(device, project, confirm, count)
+            answer = self._room.clear(device, project, confirm, count, keep_sounds)
             if 'refused' in answer:
                 return _refused(project, answer)
             if 'stopped' in answer:

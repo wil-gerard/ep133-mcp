@@ -259,6 +259,14 @@ def test_clear_removes_the_project_and_only_its_own_sounds(full):
     assert d.tars[7] == project and d.slots == slots
 
 
+def test_clear_can_leave_the_sounds(full):
+    api, d = full
+    slots, asked = set(d.slots), api.clear_from_ep(7)
+    done = api.clear_from_ep(7, asked['confirm'], True)
+    assert done == {'cleared': True, 'removed': 0, 'freed': 0, 'free': d.free} and d.slots == slots
+    assert 'already empty' in refused(api, d)['problem']
+
+
 def test_clear_refuses_what_is_not_saved(full):
     import shutil
 

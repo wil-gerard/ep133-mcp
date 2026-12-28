@@ -27,12 +27,17 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 `dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
 and the owner is happy enough to move on; leave it open until they say they recognize a few
 projects. `l2vqwzmp` (save and load buttons) is done.
-**`u6d0drom` (make room) waits for the owner's real try, below.** Then `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
+`u6d0drom` (make room) is done.
+**Next is `606muvna`** (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Make room (`u6d0drom`): built, not yet tried for real
+## Make room (`u6d0drom`): done
 
-**Waiting for:** the owner to pick a project and clear it from the page on their real EP-133.
+On 2026-12-28 the owner cleared project 1 from the page on their real EP-133: 10 sounds removed in one go,
+then loaded back from "Project 1, 29 Nov". Read back afterwards, the project and all its sounds match the
+save, in the same places, with the same free space as before. That was before the tick box existed; clearing
+with it off is tested only on a pretend EP-133, and the owner does not need to try it. Unplugging partway
+is also tested only there.
 
 - **On the page:** "Clear project N" at the right end of the bottom strip, following the numbers 1 to 9.
   The owner approved the place and the steps on 2026-12-28. Same dialog as save and load.
@@ -46,6 +51,9 @@ editor, sound picker and patterns (`a2h7vntp`) come last.
 - **What it removes:** the project first, then sounds no other project's pads use. For the open project it
   also reads what the pads hold live, because its file can be behind.
 - **`confirm` names exactly what would go.** If anything differs at the second look, it asks again.
+- **Removing the sounds is optional** (owner, 2026-12-28): a tick box in the dialog, on by default. With it
+  off, only the project goes (`keep_sounds`). The page cannot remove those sounds later, except by loading
+  the save back and clearing it again.
 - **If it stops partway:** the project may be incomplete with all its sounds still there, or it is cleared
   with spare sounds left. The page has no way to remove those; `delete_samples` does.
 - An emptied project keeps its tempo, faders and effect settings.
@@ -222,7 +230,7 @@ under a second: `uv run --no-sync python -m pytest -q tests/test_app.py tests/te
 tests/test_saved_projects.py tests/test_project_library.py tests/test_decode.py`.
 Run the whole suite once, in one plain run of about a minute, before merging to `main` or after
 changing shared code (`protocol/`, `device/`, code that writes to the EP-133). Most of that minute is
-song analysis and drum matching. 631 passed on 2026-12-28.
+song analysis and drum matching. 632 passed on 2026-12-28.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, pushed, not merged.
