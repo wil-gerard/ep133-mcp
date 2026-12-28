@@ -335,7 +335,10 @@ window.addEventListener('pywebviewready', () => {
   watch();
   start();
   // Claude may have saved a project while the window was behind another.
-  window.addEventListener('focus', () => load().catch(() => {}));
+  window.addEventListener('focus', async () => {
+    await load().catch(() => {});
+    if (!playing && !saving) pywebview.api.restart_if_changed().catch(() => {});
+  });
 });
 </script>
 </body>

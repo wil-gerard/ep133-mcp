@@ -5,7 +5,10 @@ from __future__ import annotations
 import fcntl
 import os
 import struct
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 from ..device.session import PORT_NAME, lock_path
 from ..safety import saved_projects
@@ -16,6 +19,7 @@ _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
 class Api:
     def __init__(self) -> None:
         self._editing = threading.Lock()    # each page call runs on its own thread
+        self._code = _code()
 
     def connection(self) -> str:
         """'connected', 'busy' (another of our tools has it) or 'unplugged'. Never opens the device."""
@@ -26,6 +30,15 @@ class Api:
                    for names in (mido.get_output_names(), mido.get_input_names())):
             return "unplugged"
         return "busy" if _in_use() else "connected"
+
+    def restart_if_changed(self) -> None:
+        """Start the app again when its code has changed, unless the new code does not load."""
+        if _code() == self._code:
+            return
+        if subprocess.run([sys.executable, "-c", "import ep133_mcp.app.__main__"], capture_output=True).returncode:
+            return
+        with self._editing:
+            os.execv(sys.executable, [sys.executable, "-m", "ep133_mcp.app"])
 
     def songs(self) -> dict:
         """Every saved project, versions of one song together. Reads files only."""
@@ -48,6 +61,12 @@ class Api:
     def set_note(self, save: str, note: str) -> None:
         with self._editing:
             saved_projects.edit_save(save, note=note)
+
+
+def _code() -> dict:
+    """When each file of our code was last changed."""
+    return {path: path.stat().st_mtime_ns for path in Path(__file__).parents[1].rglob("*")
+            if path.suffix in {".py", ".html", ".js"}}
 
 
 def _in_use() -> bool:

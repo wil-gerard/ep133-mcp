@@ -111,7 +111,9 @@ How the app works, learned the hard way:
   never sees the EP-133 come and go.
 - `Api.connection()` never opens the device or takes its lock. Keep it that way. This
   page needs no device at all.
-- After a code change, quit and reopen the app; no need to make the icon again.
+- After a code change, the app restarts itself when the owner clicks back into its window, unless a
+  project is playing or the new code does not load (`Api.restart_if_changed`). No need to make
+  the icon again.
 - A screenshot can be blank when the window is on another desktop. Bring it over first.
 - A pretend device or a script is not the last word: ask the owner to try the real thing.
 
@@ -148,7 +150,7 @@ How the app works, learned the hard way:
 
 ## Checks
 
-607 tests passed on 2026-12-28. Split the suite into parts and run them at once: about 30
+608 tests passed on 2026-12-28. Split the suite into parts and run them at once: about 30
 seconds in six parts.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`

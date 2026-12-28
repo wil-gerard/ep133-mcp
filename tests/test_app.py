@@ -73,3 +73,23 @@ def test_midi_is_first_asked_on_the_main_thread_before_the_window_runs(ports, mo
     monkeypatch.setattr(webview, 'start', lambda: asked_before_start.extend(asked))
     main()
     assert asked_before_start[:1] == [threading.main_thread()]
+
+
+def test_restarts_only_for_changed_code_that_loads(monkeypatch):
+    from types import SimpleNamespace
+
+    from ep133_mcp.app import api as module
+    code, exit_code, restarts = {'a.py': 1}, [1], []
+    monkeypatch.setattr(module, '_code', lambda: dict(code))
+    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=exit_code[0]))
+    monkeypatch.setattr(module.os, 'execv', lambda *a: restarts.append(a))
+    api = Api()
+    exit_code[0] = 0
+    api.restart_if_changed()
+    assert not restarts                 # nothing changed
+    code['a.py'], exit_code[0] = 2, 1
+    api.restart_if_changed()
+    assert not restarts                 # half-written code
+    exit_code[0] = 0
+    api.restart_if_changed()
+    assert len(restarts) == 1
