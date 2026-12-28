@@ -46,6 +46,9 @@ editor, sound picker and patterns (`a2h7vntp`) come last.
 - **What it removes:** the project first, then sounds no other project's pads use. For the open project it
   also reads what the pads hold live, because its file can be behind.
 - **`confirm` names exactly what would go.** If anything differs at the second look, it asks again.
+- **Removing the sounds is optional** (owner, 2026-12-28): a tick box in the dialog, on by default. With it
+  off, only the project goes (`keep_sounds`). The page cannot remove those sounds later, except by loading
+  the save back and clearing it again.
 - **If it stops partway:** the project may be incomplete with all its sounds still there, or it is cleared
   with spare sounds left. The page has no way to remove those; `delete_samples` does.
 - An emptied project keeps its tempo, faders and effect settings.
@@ -222,7 +225,7 @@ under a second: `uv run --no-sync python -m pytest -q tests/test_app.py tests/te
 tests/test_saved_projects.py tests/test_project_library.py tests/test_decode.py`.
 Run the whole suite once, in one plain run of about a minute, before merging to `main` or after
 changing shared code (`protocol/`, `device/`, code that writes to the EP-133). Most of that minute is
-song analysis and drum matching. 631 passed on 2026-12-28.
+song analysis and drum matching. 632 passed on 2026-12-28.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, pushed, not merged.

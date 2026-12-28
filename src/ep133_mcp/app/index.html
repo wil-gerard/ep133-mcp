@@ -53,6 +53,8 @@ dialog h3{margin:0;font-size:22px;line-height:1.2;font-weight:600;overflow-wrap:
 dialog p{margin:0 0 8px;overflow-wrap:anywhere}
 dialog p:last-child{margin:0}
 dialog input{height:44px;padding:0 16px;border-radius:22px;background:var(--bg)}
+dialog label{display:flex;align-items:center;gap:10px}
+dialog label input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
 dialog progress{width:100%;height:8px;accent-color:var(--accent)}
 dialog .buttons{display:flex;justify-content:flex-end;gap:10px}
 dialog .pill{background:var(--on)}
@@ -85,7 +87,7 @@ dialog .pill.go{background:var(--accent)}
 </main>
 <section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div><button id="clear" class="pill"></button></section>
 </div>
-<dialog id="ask" aria-labelledby="ask-title"><form><h3 id="ask-title"></h3><div id="ask-text" role="status"></div><progress id="ask-bar" aria-label="Progress"></progress><input id="ask-name" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false"><div class="buttons"><button type="button" id="ask-close" class="pill"></button><button id="ask-go" class="pill go"></button></div></form></dialog>
+<dialog id="ask" aria-labelledby="ask-title"><form><h3 id="ask-title"></h3><div id="ask-text" role="status"></div><label id="ask-sounds"><input type="checkbox"><span></span></label><progress id="ask-bar" aria-label="Progress"></progress><input id="ask-name" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false"><div class="buttons"><button type="button" id="ask-close" class="pill"></button><button id="ask-go" class="pill go"></button></div></form></dialog>
 <script src="player.js"></script>
 <script>
 const WORDS = {
@@ -332,6 +334,7 @@ function ask(title, lines, action, run, naming = false) {
   $('ask-text').replaceChildren(...lines.map(line => element('p', '', line)));
   $('ask-bar').hidden = true;
   $('ask-name').hidden = !naming;
+  $('ask-sounds').hidden = true;
   $('ask-close').hidden = false;
   $('ask-close').textContent = action ? 'Cancel' : 'Close';
   $('ask-go').hidden = !action;
@@ -411,20 +414,23 @@ const megabytes = bytes => (bytes < 1e5 ? 'less than 0.1 MB' : `${(bytes / 1e6).
 
 function clearFromEp() {
   const project = slot, title = `Clear project ${project} from your EP-133`;
+  const box = $('ask-sounds').querySelector('input');
+  box.checked = true;
   const run = async confirm => {
-    const answer = await work(title, () => pywebview.api.clear_from_ep(project, confirm ?? null));
+    const answer = await work(title, () => pywebview.api.clear_from_ep(project, confirm ?? null, !box.checked));
     if (answer.save) return ask(title, [answer.problem], 'Save it', () => saveFromEp(answer.name));
     if (answer.problem) return ask(title, [answer.problem], 'Try again', () => run());
     if (answer.cleared) return ask(`Project ${project} is cleared`, [answer.left ?? (
-      (answer.removed ? `${plural(answer.removed, 'sound')} removed. ` : '') +
+      (answer.removed ? `${plural(answer.removed, 'sound')} removed. ` : 'No sounds were removed. ') +
       (answer.freed > 0 ? `${megabytes(answer.freed)} came back, so ` : '') +
       `${megabytes(answer.free)} is free on your EP-133.`), 'Your save is still in the library.']);
     const lines = [`Saved as \u201c${answer.name}\u201d, ${day(answer.saved_at)}.`];
-    if (answer.remove) lines.push(`This removes the project and ${plural(answer.remove, 'sound')}, about ${megabytes(answer.bytes)}.`);
-    else lines.push('This removes the project, but frees no room for sounds.');
+    if (!answer.remove) lines.push('This removes the project, but frees no room for sounds.');
     if (answer.kept) lines.push(`${plural(answer.kept, 'sound')} ${answer.kept === 1 ? 'stays' : 'stay'} because ${answer.kept_for.length === 1 ? 'project' : 'projects'} ${answer.kept_for.join(', ')} ${answer.kept_for.length === 1 ? 'uses' : 'use'} ${answer.kept === 1 ? 'it' : 'them'} too.`);
     if (confirm) lines.unshift('Something changed on your EP-133, so please check again.');
     ask(title, lines, `Clear project ${project}`, () => run(answer.confirm));
+    $('ask-sounds').hidden = !answer.remove;
+    $('ask-sounds').lastChild.textContent = `Also remove ${plural(answer.remove, 'sound')} only this project uses, ${megabytes(answer.bytes)}`;
   };
   run();
 }

@@ -70,8 +70,8 @@ class RoomMaker:
         plan['confirm'] = hashlib.sha256(json.dumps(bound, sort_keys=True).encode()).hexdigest()
         return plan
 
-    def clear(self, device, project, confirm=None, progress=lambda done, total: None):
-        """Without the `confirm` of the check as it comes out now, only check.
+    def clear(self, device, project, confirm=None, progress=lambda done, total: None, keep_sounds=False):
+        """Without the `confirm` of the check as it comes out now, only check. keep_sounds clears only the project.
 
         {'cleared': True, 'removed', 'freed', 'free'}, or {'stopped': 'project' or 'sounds'}: the project may
         be half-written, or it is cleared but not all of its sounds are gone."""
@@ -96,7 +96,7 @@ class RoomMaker:
             self.journal.save(record)
         except FAILURES as e:
             return self._stopped(record, 'project', e)
-        slots, freed = [sound['slot'] for sound in plan['remove']], 0
+        slots, freed = [] if keep_sounds else [sound['slot'] for sound in plan['remove']], 0
         free = before
         if slots:
             try:
