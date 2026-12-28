@@ -60,10 +60,12 @@ Done when the owner recognizes a few projects by ear. No device needed.
 | 17 | pitch in semitones, signed; bytes 25-26 may be the fraction, not proven |
 | 18 | pan, signed, -16 to 16 |
 | 19, 20 | attack, release |
-| 21 | time mode, 0 off, 2 bar |
+| 12-15 | the sound's own tempo, float, used by time mode 1 |
+| 21 | time mode, 0 off, 1 BPM, 2 bar |
 | 22 | mute group, 0 or 1 |
 | 23 | 0 one-shot, 1 key, 2 legato |
 | 24 | root note; probably the note that plays at original pitch |
+| 25 | bars for time mode 2, as a signed power of two: 0 is 1 bar, 1 is 2, -1 is a half |
 
 - **Factory sounds fill the gaps (2026-12-28).** Many old projects use sounds that were gone
   from the EP-133 before the first backup; no backup holds them. The owner had
@@ -76,7 +78,13 @@ Done when the owner recognizes a few projects by ear. No device needed.
   (Projects 7 and 9) do not, so they may be wrong. The other matches have no saved length to compare.
   33, 35 and 612 are not in the pack: still missing. Notes with a sound now, before level 0:
   Project 7 360 of 376, Project 8 765 of 772, Project 9 and Project 3 of 13 Sep all.
-- **Left out:** effects, time-stretch, song mode, and Save and Load buttons (`l2vqwzmp`).
+- **Group faders:** `settings.params[12 * group + function]`, 0 to 1, -1 when never moved. Function 0
+  is level and 1 is pitch. The player follows both, and recorded pitch moves as they stand when each
+  note starts. The owner found this by ear: Project 4's drum loop ran fast because its pitch fader
+  is all the way down. The range, 5 semitones each way, is a guess: it makes that loop last 3.93 s
+  in two bars of 3.90 s, and the owner said it sounds about right.
+- **Time-stretch:** `stretch` in `player.js` keeps the pitch and changes the length.
+- **Left out:** the other fader functions (filters, attack, release, pan and so on), effects, song mode, and Save and Load buttons (`l2vqwzmp`).
 
 ## The Projects page (`i881uaho`): done
 
@@ -155,7 +163,7 @@ under a second: `uv run --no-sync python -m pytest -q tests/test_app.py tests/te
 tests/test_saved_projects.py tests/test_project_library.py tests/test_decode.py`.
 Run the whole suite once, in one plain run of about a minute, before merging to `main` or after
 changing shared code (`protocol/`, `device/`, code that writes to the EP-133). Most of that minute is
-song analysis and drum matching. 608 passed on 2026-12-28.
+song analysis and drum matching. 610 passed on 2026-12-28.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, pushed, not merged.

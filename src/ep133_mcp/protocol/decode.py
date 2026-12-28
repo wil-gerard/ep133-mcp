@@ -115,6 +115,8 @@ def decode_pad_record(record: bytes) -> dict:
             "mute_group": bool(record[22]),
             "play_mode": PLAY_MODES.get(record[23], record[23]),
             "root_note": record[24],
+            "stretch_bpm": struct.unpack_from("<f", record, 12)[0],     # the sound's own tempo
+            "stretch_bars": 2.0 ** struct.unpack_from("b", record, 25)[0],
             "raw": record.hex()}
 
 

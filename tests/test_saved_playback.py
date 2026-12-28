@@ -18,16 +18,21 @@ def pattern(*notes, bars=1):
     return bytes([0, bars, len(notes), 0]) + b''.join(notes)
 
 
-def pad_record(slot, start=0, length=0, level=100, pitch=0, pan=0, attack=0, release=255, mute=0, mode=0, root=60):
-    return (struct.pack('<BHBIIf', 0, slot, 0, start, length, 0)
-            + struct.pack('<BbbBBBBBB', level, pitch, pan, attack, release, 0, mute, mode, root) + bytes(2))
+def pad_record(slot, start=0, length=0, level=100, pitch=0, pan=0, attack=0, release=255, mute=0, mode=0, root=60,
+               time=0, bpm=0, bars=0):
+    return (struct.pack('<BHBIIf', 0, slot, 0, start, length, bpm)
+            + struct.pack('<BbbBBBBBB', level, pitch, pan, attack, release, time, mute, mode, root)
+            + struct.pack('<bB', bars, 0))
 
 
-def saved(tmp_path, scenes, patterns, pads, sounds=(40,)):
+def saved(tmp_path, scenes, patterns, pads, sounds=(40,), faders={}):
     """The library root and the id of one saved project made of these parts."""
     files = minimal_project() | {f'pads/{k}': v for k, v in pads.items()}
     del files['patterns/a01'], files['patterns/b03']
     files |= {f'patterns/{k}': v for k, v in patterns.items()}
+    settings = bytearray(files['settings'])
+    struct.pack_into('<48f', settings, 24, *(faders.get(i, -1) for i in range(48)))
+    files['settings'] = bytes(settings)
     for number, indexes in scenes.items():
         files['scenes'] = patch_scene(files['scenes'], number, dict(zip('ABCD', indexes)))
     backup(tmp_path / 'backups/a.pak', {1: pack_project(files)}, sounds)
@@ -40,7 +45,8 @@ def test_pad_settings_are_read_from_their_places():
     pad = decode_pad_record(pad_record(40, 1000, 99000, 75, -2, -8, 20, 15, 1, 2, 48))
     assert {k: v for k, v in pad.items() if k != 'raw'} == {
         'stored_slot': 40, 'trim_start': 1000, 'stored_length': 99000, 'level': 75, 'pitch': -2, 'pan': -8,
-        'attack': 20, 'release': 15, 'time_mode': 0, 'mute_group': True, 'play_mode': 'legato', 'root_note': 48}
+        'attack': 20, 'release': 15, 'time_mode': 0, 'mute_group': True, 'play_mode': 'legato', 'root_note': 48,
+        'stretch_bpm': 0, 'stretch_bars': 1}
 
 
 def test_scenes_are_shown_once_and_other_patterns_follow(tmp_path):
@@ -74,7 +80,7 @@ def test_playback_holds_what_the_notes_need(tmp_path, monkeypatch):
     assert out['patterns'] == [{'group': 'A', 'index': 1, 'ticks': 384, 'notes': [
         [0, 7, 60, 100, 24], [0, 8, 60, 100, 24], [96, 7, 60, 100, 24]]}]
     assert out['pads'] == {'A7': {
-        'slot': 40, 'start': 10 / 46875, 'length': 50 / 46875, 'level': 100, 'pitch': -3, 'pan': 0, 'attack': 0,
+        'slot': 40, 'start': 10 / 46875, 'length': 50 / 46875, 'stretched': None, 'level': 100, 'pitch': -3, 'pan': 0, 'attack': 0,
         'release': 255, 'mute_group': False, 'play_mode': 'oneshot', 'root_note': 60}}
     assert {slot: base64.b64decode(data) for slot, data in out['sounds'].items()} == {40: wav()}
 
@@ -108,3 +114,22 @@ def test_factory_sounds_fill_only_the_missing_ones(tmp_path):
     assert {slot: base64.b64decode(data) for slot, data in out['sounds'].items()} == {40: wav(), 41: other}
     assert out['pads']['A8']['start'] == 10 / 46875
     assert {p: p.read_bytes() for p in root.rglob('*') if p.is_file()} == before
+
+
+def test_group_faders_move_level_and_pitch(tmp_path):
+    move = struct.pack('<HBBBHB', 90, 1, 1, 0, 32767, 0)       # the pitch fader recorded going all the way up
+    root, version = saved(
+        tmp_path, {1: (1, 1, 1, 1)}, {'a01': pattern(note(0), move, note(96)), 'b01': pattern(note(0))},
+        {'a/p07': pad_record(40), 'b/p07': pad_record(40)}, faders={0: .5, 1: 0})
+    out = play_save(version['id'], root)
+    assert [[n[2] for n in p['notes']] for p in out['patterns']] == [[55, 65], [60]]
+    assert (out['pads']['A7']['level'], out['pads']['B7']['level']) == (50, 100)
+
+
+def test_stretched_pads_say_how_long_they_last(tmp_path):
+    root, version = saved(
+        tmp_path, {1: (1, 1, 1, 1)}, {'a01': pattern(note(0), note(0, pad=8))},
+        {'a/p07': pad_record(40, time=2, bars=-1), 'a/p08': pad_record(40, time=1, bpm=90)})
+    pads = play_save(version['id'], root)['pads']
+    assert pads['A7']['stretched'] == 1                         # half a bar at 120 BPM
+    assert pads['A8']['stretched'] == pytest.approx(100 / 46875 * 90 / 120)

@@ -22,7 +22,13 @@ class Player {
       const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
       return [slot, await this.context.decodeAudioData(bytes.buffer)];
     }));
-    return { project, sounds: Object.fromEntries(sounds) };
+    const ready = Object.fromEntries(sounds);
+    for (const pad of Object.values(project.pads)) {
+      if (!pad.stretched) continue;
+      ready[pad.slot + ' ' + pad.stretched] = stretch(this.context, ready[pad.slot], pad);
+      Object.assign(pad, { slot: pad.slot + ' ' + pad.stretched, start: 0, length: pad.stretched });
+    }
+    return { project, sounds: ready };
   }
 
   use({ project, sounds }) {
@@ -110,4 +116,33 @@ class Player {
     voice.source.stop(at + CUT);
     voice.end = at + CUT;
   }
+}
+
+// Change how long the trimmed sound lasts and keep its pitch: overlap short pieces of it, each taken
+// from near its proper place, where it best continues the piece before.
+function stretch(context, buffer, { start, length, stretched }) {
+  const rate = buffer.sampleRate, first = Math.round(start * rate);
+  const size = Math.min(Math.round(length * rate), buffer.length - first), total = Math.round(stretched * rate);
+  const step = Math.round(.03 * rate), reach = Math.round(.01 * rate);
+  const from = [], to = [], out = context.createBuffer(buffer.numberOfChannels, total, rate);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    from.push(buffer.getChannelData(c).subarray(first, first + size));
+    to.push(out.getChannelData(c));
+  }
+  let last = 0;
+  for (let at = 0; at < total; at += step) {
+    const near = Math.round(at * size / total);
+    let best = near, least = Infinity;
+    for (let place = Math.max(0, near - reach); at && place <= near + reach; place += 4) {
+      let off = 0;
+      for (let i = 0; i < step; i += 8) off += Math.abs((from[0][place + i] ?? 0) - (from[0][last + step + i] ?? 0));
+      if (off < least) [best, least] = [place, off];
+    }
+    for (let i = 0; i < 2 * step && at + i < total; i++) {
+      const loud = at || i >= step ? .5 - .5 * Math.cos(Math.PI * i / step) : 1;     // keep the first hit sharp
+      for (let c = 0; c < to.length; c++) to[c][at + i] += loud * (from[c][best + i] ?? 0);
+    }
+    last = best;
+  }
+  return out;
 }

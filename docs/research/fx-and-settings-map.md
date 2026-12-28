@@ -32,6 +32,10 @@ changed field between a backup and a live read (or two backups);
 
 ### Hypothesis: 4 groups × 12 fader functions
 
+**Update 2026-12-28:** function 1 as pitch is now probable. Project 4 group A has it at 0.0, and playing
+its loop 5 semitones lower makes it fill its two bars (3.93 s in 3.90 s); the owner says that sounds
+about right. Not yet confirmed by moving the fader and comparing saves.
+
 Every set index falls in `12·g + f` with `f` small, and the group byte for
 `g` names an `f` whose slot is set in the same project:
 
