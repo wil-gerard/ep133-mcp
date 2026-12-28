@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import importlib
 import logging
@@ -16,6 +17,8 @@ from pathlib import Path
 
 from ..device import DeviceError, DeviceSession
 from ..device.session import PORT_NAME, DeviceTimeout, DeviceUnavailable, lock_path
+from ..audio import song as _song
+from ..audio.errors import AudioError
 from ..safety import saved_projects
 from ..safety.backup import BackupRegistry
 from ..safety.delete import Deleter
@@ -36,6 +39,8 @@ class Api:
     def __init__(self) -> None:
         self._editing = threading.Lock()    # each page call runs on its own thread
         self._working = threading.Lock()    # held for a whole save, load or clear
+        self._listening = threading.Lock()  # held while a song is fetched, split or matched
+        self._song_step = ''
         self._step = {'text': '', 'done': 0, 'total': 0}
         # No backup is needed: a load asks first and keeps a private copy of the project it replaces.
         # A clear needs a matching save instead.
@@ -60,6 +65,8 @@ class Api:
         if code in (self._code, self._broken):
             return ''
         if not now:
+            return 'waiting'
+        if self._listening.locked():
             return 'waiting'
         working, editing = self._working, self._editing         # __init__ replaces them
         if not working.acquire(blocking=False):
@@ -170,6 +177,51 @@ class Api:
                     'kept': answer['kept'], 'kept_for': answer['kept_for']}
         return self._on_device(work)
 
+    def recent_songs(self) -> list[dict]:
+        """Songs already on this Mac: [{'id', 'title'}], newest first."""
+        return _song.recent()
+
+    def open_song(self, link: str) -> dict:
+        """Fetch a YouTube or Spotify link, a file, or a recent song's id: {'id', 'title', 'audio'} or {'problem'}."""
+        return self._on_song('Getting the song\u2026', lambda: _song.open_song(link.strip()))
+
+    def split_song(self, song: str, start: float, end: float) -> dict:
+        """Split a section into parts: {'section', 'parts', 'missing'} or {'problem'}."""
+        return self._on_song('Cutting the section\u2026',
+                             lambda: _song.split_section(song, start, end, step=self._show_song))
+
+    def find_sounds(self, section: str, part: str, start: float, end: float, words: str) -> dict:
+        """Sounds like one spot in a part: {'note', 'target', 'searched', 'matches'} or {'problem'}."""
+        return self._on_song('Listening to the sound\u2026',
+                             lambda: _song.find_matches(section, part, start, end, words, step=self._show_song))
+
+    def rate_sound(self, verdict: dict) -> None:
+        """Keep whether a match was close, for tuning the matching."""
+        with self._editing:
+            _song.rate_match(verdict)
+
+    def song_progress(self) -> str:
+        return self._song_step
+
+    def _show_song(self, text: str) -> None:
+        self._song_step = text
+
+    def _on_song(self, text, work) -> dict:
+        """Run song work, one at a time, with audio as base64 and every failure as a plain {'problem'}."""
+        if not self._listening.acquire(blocking=False):
+            return {'problem': 'The app is still working on the last thing you asked for.'}
+        try:
+            self._show_song(text)
+            return _for_page(work())
+        except AudioError as e:
+            _log.warning('song work failed: %s %s', e, e.detail)
+            return {'problem': f"{e}. {e.detail.get('next_step') or ''}".strip()}
+        except Exception as e:              # torch, ffmpeg and the network fail in many ways
+            _log.exception('song work failed')
+            return {'problem': f'That did not work. The reason, for Claude: {e}'}
+        finally:
+            self._listening.release()
+
     def _on_device(self, work) -> dict:
         """Run work(device), one at a time, and turn every failure into a plain {'problem'}."""
         if not self._working.acquire(blocking=False):
@@ -200,6 +252,14 @@ class Api:
             else:
                 self._show(after)
         return update
+
+
+def _for_page(value):
+    if isinstance(value, bytes):
+        return base64.b64encode(value).decode()
+    if isinstance(value, dict):
+        return {key: _for_page(item) for key, item in value.items()}
+    return [_for_page(item) for item in value] if isinstance(value, list) else value
 
 
 def _refused(project, answer) -> dict:

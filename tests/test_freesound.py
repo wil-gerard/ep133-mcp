@@ -270,6 +270,23 @@ def test_tone_distance_does_not_depend_on_loudness_or_the_other_candidates():
     assert fs.tone_distance(saw, RATE, sine, RATE) > 5
 
 
+def test_a_short_closed_hat_is_not_matched_by_a_ringing_one():
+    ringing = voice(100, [1, .8, .9, .7], seconds=0.9, tau=0.5)
+    closed = np.concatenate([hat(), np.zeros(int(0.1 * RATE))])
+    other = hat()[:int(0.12 * RATE)] * 0.5
+    assert fs.tone_distance(closed, RATE, other, RATE) < fs.tone_distance(closed, RATE, ringing, RATE) / 2
+
+
+def test_options_come_from_different_packs_and_do_not_sound_the_same():
+    def option(i, pack, y):
+        y = y.astype(np.float32)
+        return (float(i), {'sound': {'id': i, 'username': 'u', 'pack': pack}, 'y': y, 'sr': RATE,
+                           'start': 0.0, 'end': len(y) / RATE})
+    ranked = [option(1, 'a', voice(60, SAW)), option(2, 'a', voice(60, SINE)), option(3, 'b', voice(60, SAW) * 0.5),
+              option(4, 'c', voice(60, SINE)), option(5, None, voice(60, SAW, tau=0.05))]
+    assert [c['sound']['id'] for _, c in fs.distinct(ranked, 3)] == [1, 4, 5]
+
+
 def test_a_note_too_far_to_retune_loses(tmp_path, monkeypatch):
     s = pitched_kit(tmp_path, monkeypatch, 'melodic', 48, voice(48, SAW),
                     [(1, 'Two octaves up', CC0, voice(72, SAW)), (2, 'In reach', CC0, voice(50, SINE))])

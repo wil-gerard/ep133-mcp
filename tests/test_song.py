@@ -1,0 +1,119 @@
+"""From a song: opening, splitting, pointing at one sound and matching it. No network, no models."""
+
+import base64
+import json
+import threading
+
+import pytest
+
+np = pytest.importorskip('numpy', reason='audio extra not installed')
+sf = pytest.importorskip('soundfile', reason='audio extra not installed')
+pytest.importorskip('librosa', reason='audio extra not installed')
+
+from ep133_mcp.app.api import Api
+from ep133_mcp.audio import freesound as fs
+from ep133_mcp.audio import song
+from ep133_mcp.audio.errors import FetchFailed, InvalidReference
+
+from test_freesound import CC0, BY4, RATE, SAW, SINE, FakeFreesound, voice
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv('EP133_REFERENCES_DIR', str(tmp_path / 'references'))
+    monkeypatch.setenv(fs.ENV_KEY, 'test-key')
+    monkeypatch.setattr(song, '_mp3', lambda source, dest: b'mp3')
+    monkeypatch.setattr(song, '_measured', {})
+
+    def separate(clip, folder):
+        folder.mkdir(parents=True)
+        y = np.concatenate([np.zeros(RATE), voice(60, SAW), np.zeros(RATE)])
+        for name in ('drums', 'bass', 'other', 'vocals', 'both'):
+            sf.write(str(folder / f'{name}.wav'), y, RATE, subtype='PCM_16')
+        (folder / 'done').touch()
+
+    def drums(stem):
+        folder = stem.parent.parent / 'drum_parts'
+        folder.mkdir(exist_ok=True)
+        for name in ('kick', 'snare', 'hat'):
+            sf.write(str(folder / f'{name}.wav'), voice(40, SINE), RATE, subtype='PCM_16')
+    monkeypatch.setattr(song, '_separate', separate)
+    monkeypatch.setattr(song, 'split_drums', drums)
+    path = tmp_path / 'my song.wav'
+    sf.write(str(path), np.tile(voice(60, SAW, seconds=5.0)[:, None], (1, 2)), RATE)
+    return path
+
+
+def split(api, path):
+    opened = api.open_song(str(path))
+    return opened, api.split_song(opened['id'], 0.0, 4.0)
+
+
+def test_open_split_and_match(home, tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, '_http_get', FakeFreesound(tmp_path, {'synth': [
+        (1, 'Dull', CC0, voice(60, SINE)), (2, 'Right', CC0, voice(62, SAW)), (3, 'Not free', BY4, voice(60, SAW))]}))
+    api = Api()
+    opened, parts = split(api, home)
+    assert opened['title'] == 'my song.wav' and base64.b64decode(opened['audio']) == b'mp3'
+    assert [s['id'] for s in api.recent_songs()] == [opened['id']]
+    assert [p['part'] for p in parts['parts']] == list(song.PARTS) and not parts['missing']
+    synth = next(p for p in parts['parts'] if p['part'] == 'synth')
+    assert synth['suggest'][0] == pytest.approx(1.0, abs=0.05)
+    found = api.find_sounds(parts['section'], 'synth', *synth['suggest'], '')
+    assert [m['id'] for m in found['matches']] == [2, 1]
+    assert found['note'] == 60 and found['matches'][0]['retuned'] == -2
+    assert base64.b64decode(found['target'])[:4] == b'fLaC'
+
+
+def test_the_owners_words_are_searched(home, tmp_path, monkeypatch):
+    fake = FakeFreesound(tmp_path, {'organ synth': [(1, 'Organ', CC0, voice(60, SAW))]})
+    monkeypatch.setattr(fs, '_http_get', fake)
+    api = Api()
+    _, parts = split(api, home)
+    assert [m['id'] for m in api.find_sounds(parts['section'], 'synth', 1.0, 1.5, ' organ synth ')['matches']] == [1]
+    assert {q['query'][0] for q in fake.searches()} == {'organ synth', 'organ synth one shot'}
+
+
+def test_drums_that_do_not_split_leave_the_other_parts(home, monkeypatch):
+    def fail(stem):
+        raise FetchFailed('no model', next_step='')
+    monkeypatch.setattr(song, 'split_drums', fail)
+    _, parts = split(Api(), home)
+    assert parts['missing'] and [p['part'] for p in parts['parts']] == ['bass', 'synth', 'both', 'vocals']
+
+
+def test_problems_are_said_and_nothing_else_is_locked(home):
+    api = Api()
+    opened, parts = split(api, home)
+    assert 'no sound there' in api.find_sounds(parts['section'], 'synth', 0.1, 0.5, '')['problem']
+    assert 'problem' in api.split_song('../x', 0.0, 4.0)
+    assert 'too long' in api.split_song(opened['id'], 0.0, 31.0)['problem']
+    assert not api._listening.locked()
+    with pytest.raises(InvalidReference):
+        song._part_file('../../x', 'synth')
+
+
+def test_one_thing_at_a_time_and_no_new_code_meanwhile(home, monkeypatch):
+    api, started, go_on = Api(), threading.Event(), threading.Event()
+
+    def slow(link):
+        started.set()
+        go_on.wait(5)
+        return {'id': 'x'}
+    monkeypatch.setattr(song, 'open_song', slow)
+    thread = threading.Thread(target=api.open_song, args=('x',))
+    thread.start()
+    started.wait(5)
+    api._code = api._broken = None
+    assert 'still working' in api.split_song('x', 0, 1)['problem']
+    assert api.update_if_changed(True) == 'waiting'
+    go_on.set()
+    thread.join()
+
+
+def test_ratings_are_kept(home):
+    api = Api()
+    api.rate_sound({'sound': 1, 'close': True})
+    api.rate_sound({'sound': 2, 'close': False})
+    rows = [json.loads(line) for line in (song.references_dir() / 'ratings.jsonl').read_text().splitlines()]
+    assert [(r['sound'], r['close']) for r in rows] == [(1, True), (2, False)] and rows[0]['at']

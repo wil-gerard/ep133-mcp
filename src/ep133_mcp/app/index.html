@@ -17,7 +17,8 @@ input::placeholder{color:var(--mute);opacity:1}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 *{scrollbar-color:#4A5161 transparent;scrollbar-width:thin}
 [hidden]{display:none!important}
-nav button{width:100%;height:36px;padding:0 12px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;font-weight:600;background:var(--on)}
+nav button{width:100%;height:36px;margin-bottom:2px;padding:0 12px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;font-weight:600}
+nav button[aria-current]{background:var(--on)}
 nav button span{font-weight:400;font-size:14px}
 main{flex:1;min-height:0;padding:24px 28px 20px;display:flex;flex-direction:column;gap:16px}
 .top{display:flex;align-items:center;gap:14px}
@@ -74,16 +75,52 @@ dialog .pill.go{background:var(--accent)}
 .strip span{color:var(--mute)}
 [data-state=connected] .dot{background:var(--ok);border-color:var(--ok)}
 [data-state=busy] .dot,[data-state=working] .dot{background:var(--accent);border-color:var(--accent)}
+#song{gap:12px;overflow:auto}
+#song .link{flex:1;min-width:0;height:44px;padding:0 18px;border-radius:22px;background:var(--panel)}
+#song select.link{flex:none;width:220px;appearance:none;-webkit-appearance:none}
+#song canvas{display:block;width:100%;border-radius:8px;background:var(--panel);touch-action:none}
+#song-whole{height:30px;flex:none;cursor:pointer}
+#song-near{height:88px;flex:none;cursor:crosshair}
+#song .row{flex:none;display:flex;align-items:center;gap:12px}
+#song .say{position:sticky;top:-24px;z-index:1;margin:0;padding:6px 0;background:var(--bg);color:var(--mute)}
+#song .round{width:44px;height:44px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--on)}
+#song .round.go{background:var(--accent);color:#1B1E25}
+#song .push{margin-left:auto}
+#song :disabled{opacity:.5;cursor:default}
+#song-parts{flex:none;display:flex;flex-direction:column;gap:4px}
+.part{display:flex;align-items:center;gap:12px;padding:3px 12px;border-radius:8px}
+.part[data-on]{background:var(--on)}
+.part>button{width:150px;flex:none;font-weight:600}
+.part canvas{flex:1;min-width:0;height:30px;background:none!important}
+.part[data-on] canvas{height:84px;cursor:crosshair}
+#song-words{width:280px;height:44px;padding:0 18px;border-radius:22px;background:var(--panel)}
+#song-matches{flex:none;display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
+.match{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;background:var(--panel)}
+.match div{flex:1;min-width:0}
+.match b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.match span{color:var(--mute);font-size:14px}
+.match .pill{height:36px;background:var(--on)}
+.match .pill[aria-pressed=true]{background:var(--ink);color:#1B1E25}
 </style>
 </head>
 <body>
-<nav aria-label="App"><h1>EP-133</h1><button aria-current="page">Projects<span id="count"></span></button></nav>
+<nav aria-label="App"><h1>EP-133</h1><button id="go-song">From a song</button><button id="go-projects" aria-current="page">Projects<span id="count"></span></button></nav>
 <div class="right">
-<main>
+<main id="projects">
 <div class="top"><h2>Projects</h2><span id="status" role="status"></span><button id="save" class="pill light"></button></div>
 <label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg><input id="search" aria-label="Search names and notes" placeholder="Search names and notes" autocomplete="off" spellcheck="false"></label>
 <div class="cards"></div>
 <div class="picked" hidden><p id="silent" role="status" hidden></p><p id="factory" hidden></p><div class="player"><button id="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor"/></svg></button><button id="back" aria-label="Previous scene">&#8592;</button><select id="part" aria-label="Scene or pattern"></select><button id="forward" aria-label="Next scene">&#8594;</button></div><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"><button id="load" class="pill go"></button></div>
+</main>
+<main id="song" hidden>
+<form class="top" id="song-open"><h2>From a song</h2><input id="song-link" class="link" aria-label="Song link or file" placeholder="Paste a YouTube or Spotify link" autocomplete="off" spellcheck="false"><select id="song-recent" class="link" aria-label="Songs on this Mac"></select><button class="pill light">Get song</button></form>
+<p id="song-say" class="say" role="status"></p>
+<canvas id="song-whole" aria-label="Whole song"></canvas>
+<canvas id="song-near" aria-label="Pick a section"></canvas>
+<div class="row" id="song-box"><button id="song-play" class="round go" aria-label="Play the section">&#9654;</button><b id="song-times"></b><button id="song-split" class="pill go push">Split this section</button></div>
+<div id="song-parts"></div>
+<div class="row" id="song-find" hidden><button id="song-spot" class="pill">&#9654; Your pick</button><input id="song-words" aria-label="Describe the sound" placeholder="Describe it, e.g. organ synth" autocomplete="off"><button id="song-go" class="pill go push">Find sounds like this</button></div>
+<div id="song-matches"></div>
 </main>
 <section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div><button id="clear" class="pill"></button></section>
 </div>
@@ -107,7 +144,7 @@ function show(state) {
 
 async function watch() {
   show(await pywebview.api.connection().catch(() => 'unknown'));
-  const code = await pywebview.api.update_if_changed(!playing && !saving && !$('ask').open).catch(() => '');
+  const code = await pywebview.api.update_if_changed(!playing && !saving && !$('ask').open && !songInUse()).catch(() => '');
   if (code === 'updated') {
     sessionStorage.picked = picked ?? '';
     location.reload();
@@ -504,5 +541,6 @@ window.addEventListener('pywebviewready', () => {
   window.addEventListener('focus', () => load().catch(() => {}));
 });
 </script>
+<script src="song.js"></script>
 </body>
 </html>

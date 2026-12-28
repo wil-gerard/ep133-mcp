@@ -666,7 +666,7 @@ def transcribe_groove(clip: str, kit: str | None = None, bars: int | None = None
         "by its license before download; unrecognised licenses (Sampling+, missing) are never "
         "downloaded and are listed under rejected. With clip (a clip already run through "
         "extract_kit) or kit (its kit.json), each pad takes the candidate nearest the song's own "
-        "slice of that class - by sound for drums, by tone, attack and fade for bass/melodic, which "
+        "slice of that class - by tone, attack and fade; bass/melodic ones "
         "are written already tuned to the slice's note (retuned_semitones); without one, "
         "Freesound's relevance order. Downloads the HQ Ogg preview (lossy; originals need "
         "OAuth2), trims silence, caps at 1 s, writes 46875 Hz mono 16-bit WAVs with a sidecar "
