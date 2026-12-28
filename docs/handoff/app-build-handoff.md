@@ -150,8 +150,12 @@ How the app works, learned the hard way:
 
 ## Checks
 
-608 tests passed on 2026-12-28. Split the suite into parts and run them at once: about 30
-seconds in six parts.
+Run the tests for what changed, not everything (owner, 2026-12-28). For the app and saved projects,
+under a second: `uv run --no-sync python -m pytest -q tests/test_app.py tests/test_saved_playback.py
+tests/test_saved_projects.py tests/test_project_library.py tests/test_decode.py`.
+Run the whole suite once, in one plain run of about a minute, before merging to `main` or after
+changing shared code (`protocol/`, `device/`, code that writes to the EP-133). Most of that minute is
+song analysis and drum matching. 608 passed on 2026-12-28.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, pushed, not merged.
