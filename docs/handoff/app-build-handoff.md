@@ -27,12 +27,17 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 `dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
 and the owner is happy enough to move on; leave it open until they say they recognize a few
 projects. `l2vqwzmp` (save and load buttons) is done.
-**`u6d0drom` (make room) waits for the owner's real try, below.** Then `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
+`u6d0drom` (make room) is done.
+**Next is `606muvna`** (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Make room (`u6d0drom`): built, not yet tried for real
+## Make room (`u6d0drom`): done
 
-**Waiting for:** the owner to pick a project and clear it from the page on their real EP-133.
+On 2026-12-28 the owner cleared project 1 from the page on their real EP-133: 10 sounds removed in one go,
+then loaded back from "Project 1, 29 Nov". Read back afterwards, the project and all its sounds match the
+save, in the same places, with the same free space as before. That was before the tick box existed; clearing
+with it off is tested only on a pretend EP-133, and the owner does not need to try it. Unplugging partway
+is also tested only there.
 
 - **On the page:** "Clear project N" at the right end of the bottom strip, following the numbers 1 to 9.
   The owner approved the place and the steps on 2026-12-28. Same dialog as save and load.
