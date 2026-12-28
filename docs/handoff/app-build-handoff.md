@@ -24,20 +24,21 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 
 `dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
 and the owner is happy enough to move on; leave it open until they say they recognize a few
-projects. `l2vqwzmp` (save and load buttons) is built and needs the owner's try on the real EP-133. Then
+projects. `l2vqwzmp` (save and load buttons) is done. Next come
 `u6d0drom` (make room) and `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Save and load buttons (`l2vqwzmp`): built, waiting for the owner's try
+## Save and load buttons (`l2vqwzmp`): done
 
-Done when the owner has done one save and one load from the page on their real EP-133. Until then
-it has run only against a pretend one. Agree with the owner which project a test load may replace.
+On 2026-12-28 the owner saved project 4 and loaded it into project 5 from the page, on their real
+EP-133, and said both work pretty well. The load was read back and matched. The owner chose to keep
+Save at the top right, as designed, although it is far from the numbers.
 
 - **On the page:** the numbers 1 to 9 in the bottom strip choose the project for both buttons. One
   dialog asks, shows progress and says how it went.
 - **Any number (owner's choice, 2026-12-28):** a save loads into any project number:
   `import_ppak(any_number=True)`. Only the app uses it; the MCP tools still want the number it was
-  saved from. Loading into another number is not yet proven on the EP-133 by our own loader.
+  saved from. Proven on the EP-133: project 4 into 5.
 - **Code:** `Api.save_from_ep`, `load_to_ep` (without `confirm` it only checks) and `progress`, which
   the page asks for every 0.3 s. Every failure comes back as `{'problem': plain words}`.
 - **While working:** `Api._working` is held, so the app does not update, close, quit or start a second
@@ -45,6 +46,8 @@ it has run only against a pretend one. Agree with the owner which project a test
 - **Before a load** the app needs no backup; it keeps a private copy of the replaced project.
   `undo_last_import` puts it back; the page has no undo button.
 - **The EP-133's open project** cannot be replaced; the owner opens another one on it first.
+- **Slot 20** is the factory "afterparty kick", but it was already gone in the first backup. It has held a
+  synth since our kit install for project 7 on 2026-11-29. The app changed nothing there.
 - All 19 saves in the library load into project 5 of a pretend EP-133 with room for them.
 
 ## Playing a saved project (`qvox5lkq`): built
