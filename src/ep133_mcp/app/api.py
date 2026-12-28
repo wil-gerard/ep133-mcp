@@ -27,9 +27,11 @@ from ..safety.import_project import Importer
 from ..safety.install import Installer
 from ..safety.journal import Journal, journal_root
 from ..safety.make_room import RoomMaker
+from ..safety.params import ParamWriter
 from ..safety.project_library import save_project
 from .put import put_on_pad
 from . import sounds as _sounds
+from . import pads
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
 _log = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ class Api:
         self._importer = Importer(backups, journal)
         self._installer = Installer(backups, journal)
         self._room = RoomMaker(Deleter(backups, journal, confirm_required=False), journal)
+        self._params = ParamWriter(backups, journal)
         self._code = self._broken = _code()
 
     def connection(self) -> str:
@@ -206,6 +209,15 @@ class Api:
     def sound_audio(self, key: str) -> str:
         """One sound on this Mac as base64 WAV."""
         return _for_page(_sounds.audio(key))
+
+    def read_pads(self, project: int | None = None) -> dict:
+        return self._on_device(lambda device: pads.read_pads(device, project))
+
+    def set_pad(self, project: int, group: str, pad: int, changes: dict, confirm: str | None = None) -> dict:
+        return self._on_device(lambda device: pads.set_pad(self._params, device, project, group, pad, changes, confirm))
+
+    def undo_pad(self) -> dict:
+        return self._on_device(lambda device: pads.undo(self._params, device))
 
     def recent_songs(self) -> list[dict]:
         """Songs already on this Mac: [{'id', 'title'}], newest first."""

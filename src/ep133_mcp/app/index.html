@@ -107,7 +107,7 @@ dialog .pill.go{background:var(--accent)}
 </style>
 </head>
 <body>
-<nav aria-label="App"><h1>EP-133</h1><button id="go-sounds">Sounds</button><button id="go-song">From a song</button><button id="go-projects" aria-current="page">Projects<span id="count"></span></button></nav>
+<nav aria-label="App"><h1>EP-133</h1><button id="go-song">From a song</button><button id="go-sounds">Sounds</button><button id="go-pads">Pads</button><button id="go-projects" aria-current="page">Projects<span id="count"></span></button></nav>
 <div class="right">
 <main id="projects">
 <div class="top"><h2>Projects</h2><span id="status" role="status"></span><button id="save" class="pill light"></button></div>
@@ -132,6 +132,7 @@ dialog .pill.go{background:var(--accent)}
 <div class="row" id="song-find" hidden><button id="song-spot" class="pill">&#9654; Your pick</button><div id="song-from" role="group" aria-label="Where to get the sound"><button data-from="build">Build it</button><button data-from="library">Your library</button><button data-from="freesound">Freesound</button></div><input id="song-words" aria-label="Describe the sound" placeholder="Describe it, e.g. organ synth" autocomplete="off"><button id="song-go" class="pill go push"></button></div>
 <div id="song-matches"></div>
 </main>
+<main id="pads" hidden></main>
 <section class="strip" aria-label="On the EP-133"><div class="slots" role="group" aria-label="Project on the EP-133"></div><i class="dot"></i><div role="status"><b></b><span></span></div><button id="clear" class="pill"></button></section>
 </div>
 <dialog id="ask" aria-labelledby="ask-title"><form><h3 id="ask-title"></h3><div id="ask-text" role="status"></div><label id="ask-sounds"><input type="checkbox"><span></span></label><progress id="ask-bar" aria-label="Progress"></progress><input id="ask-name" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false"><div class="buttons"><button type="button" id="ask-close" class="pill"></button><button id="ask-go" class="pill go"></button></div></form></dialog>
@@ -554,5 +555,6 @@ window.addEventListener('pywebviewready', () => {
 <script src="put.js"></script>
 <script src="song.js"></script>
 <script src="sounds.js"></script>
+<script src="pads.js"></script>
 </body>
 </html>
