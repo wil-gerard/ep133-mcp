@@ -40,7 +40,7 @@ it has run only against a pretend one. Agree with the owner which project a test
   saved from. Loading into another number is not yet proven on the EP-133 by our own loader.
 - **Code:** `Api.save_from_ep`, `load_to_ep` (without `confirm` it only checks) and `progress`, which
   the page asks for every 0.3 s. Every failure comes back as `{'problem': plain words}`.
-- **While working:** `Api._working` is held, so the app does not restart, close, quit or start a second
+- **While working:** `Api._working` is held, so the app does not update, close, quit or start a second
   save or load. The strip says Working.
 - **Before a load** the app needs no backup; it keeps a private copy of the replaced project.
   `undo_last_import` puts it back; the page has no undo button.
@@ -144,11 +144,12 @@ How the app works, learned the hard way:
   never sees the EP-133 come and go.
 - `Api.connection()` never opens the device or takes its lock. Keep it that way. This
   page needs no device at all.
-- After a code change, the app restarts itself within about a second while its window is in front, unless
-  the new code does not load (`Api.restart_if_changed`). While a project plays it waits for pause and
-  says so. A general file watcher such as `watchfiles` would restart on every half-finished edit,
-  interrupt the music and keep running after the app is quit. No need to make
-  the icon again.
+- After a code change, the app switches to the new code within about a second and stays in the same
+  window (`Api.update_if_changed`): it imports our Python again, gives the running `Api` the new
+  class, and the page reloads. It waits while a project plays, a dialog is open or a save or load
+  runs, and keeps the old code if the new code does not load. Restarting the process instead left a
+  black screen behind when the owner had it in full screen. Only changes to `app/__main__.py` need
+  the app reopened. `Api.__init__` runs again on every update, so keep it free of side effects.
 - A screenshot can be blank when the window is on another desktop. Bring it over first.
 - A pretend device or a script is not the last word: ask the owner to try the real thing.
 

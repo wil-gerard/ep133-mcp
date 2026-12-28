@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import fcntl
+import importlib
 import logging
 import os
 import struct
-import subprocess
 import sys
 import tarfile
 import threading
@@ -48,23 +48,29 @@ class Api:
             return "working"
         return "busy" if _in_use() else "connected"
 
-    def restart_if_changed(self, now: bool) -> bool:
-        """Start the app again when its code has changed and loads. Not `now`: only say that it would."""
+    def update_if_changed(self, now: bool) -> str:
+        """Switch to our newest code without closing the window: 'updated' (the page must reload),
+        'waiting' (there is new code, but not `now`) or ''. Changes to __main__.py need a reopen."""
         code = _code()
         if code in (self._code, self._broken):
-            return False
+            return ''
         if not now:
-            return True
-        if subprocess.run([sys.executable, "-c", "import ep133_mcp.app.__main__"], capture_output=True).returncode:
-            self._broken = code             # do not try the same files again
-            return False
-        if not self._working.acquire(blocking=False):
-            return False                    # never in the middle of a save or load
+            return 'waiting'
+        working, editing = self._working, self._editing         # __init__ replaces them
+        if not working.acquire(blocking=False):
+            return ''                       # never in the middle of a save or load
         try:
-            with self._editing:
-                os.execv(sys.executable, [sys.executable, "-m", "ep133_mcp.app"])
+            with editing:
+                self.__class__ = _newest_api()
+                self.__init__()
+                self._code = self._broken = code
+        except Exception:                   # half-written code: do not try the same files again
+            _log.exception('new code does not load')
+            self._broken = code
+            return ''
         finally:
-            self._working.release()
+            working.release()
+        return 'updated'
 
     def songs(self) -> dict:
         """Every saved project, versions of one song together. Reads files only."""
@@ -161,6 +167,18 @@ class Api:
             else:
                 self._show(after)
         return update
+
+
+def _newest_api() -> type:
+    """Import our code again. When that fails, everything stays as it was."""
+    ours = {name: module for name, module in sys.modules.items() if name.split(".")[0] == "ep133_mcp"}
+    for name in ours:
+        del sys.modules[name]
+    try:
+        return importlib.import_module("ep133_mcp.app.api").Api
+    except BaseException:
+        sys.modules.update(ours)
+        raise
 
 
 def _code() -> dict:

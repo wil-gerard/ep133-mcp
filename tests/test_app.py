@@ -76,23 +76,43 @@ def test_midi_is_first_asked_on_the_main_thread_before_the_window_runs(ports, mo
     assert asked_before_start[:1] == [threading.main_thread()]
 
 
-def test_restarts_only_for_changed_code_that_loads(monkeypatch):
-    from types import SimpleNamespace
+def test_new_code_is_used_without_a_restart(monkeypatch):
+    from ep133_mcp.app import api as module
+    code = {'a.py': 1}
+    monkeypatch.setattr(module, '_code', lambda: dict(code))
+
+    class Newer(Api):
+        def songs(self):
+            return 'newer'
+
+    def broken():
+        raise SyntaxError
+    api = Api()
+    monkeypatch.setattr(module, '_newest_api', broken)
+    assert api.update_if_changed(True) == ''                        # nothing changed
+    code['a.py'] = 2
+    assert api.update_if_changed(True) == '' and type(api) is Api   # half-written code
+    monkeypatch.setattr(module, '_newest_api', lambda: Newer)
+    assert api.update_if_changed(True) == ''                        # the same broken files are not tried again
+    code['a.py'] = 3
+    assert api.update_if_changed(False) == 'waiting' and type(api) is Api
+    assert api.update_if_changed(True) == 'updated' and api.songs() == 'newer'
+    assert api.update_if_changed(True) == ''
+
+
+def test_code_that_does_not_load_leaves_the_old_code_in_place(monkeypatch):
+    import sys
 
     from ep133_mcp.app import api as module
-    code, exit_code, restarts = {'a.py': 1}, [1], []
-    monkeypatch.setattr(module, '_code', lambda: dict(code))
-    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=exit_code[0]))
-    monkeypatch.setattr(module.os, 'execv', lambda *a: restarts.append(a))
-    api = Api()
-    exit_code[0] = 0
-    assert not api.restart_if_changed(True) and not restarts        # nothing changed
-    code['a.py'], exit_code[0] = 2, 1
-    assert not api.restart_if_changed(True) and not restarts        # half-written code
-    code['a.py'], exit_code[0] = 3, 0
-    assert api.restart_if_changed(False) and not restarts           # a project is playing
-    api.restart_if_changed(True)
-    assert len(restarts) == 1
+    before = dict(sys.modules)
+
+    def fail(name):
+        raise SyntaxError
+    monkeypatch.setattr(module.importlib, 'import_module', fail)
+    with pytest.raises(SyntaxError):
+        module._newest_api()
+    assert {k: v for k, v in sys.modules.items() if k.startswith('ep133_mcp')} == {
+        k: v for k, v in before.items() if k.startswith('ep133_mcp')}
 
 
 # ---- save and load ------------------------------------------------------------------------
@@ -167,22 +187,17 @@ def test_unplugged_while_sending_sounds_leaves_the_project(ep, ports):
     assert 'came unplugged' in problem and 'was not changed' in problem and d.tars[5] == before
 
 
-def test_no_restart_and_no_second_job_while_working(ep, monkeypatch):
+def test_no_new_code_and_no_second_job_while_working(ep):
     api, d = ep
-    from types import SimpleNamespace
-
-    from ep133_mcp.app import api as module
-    seen, restarts = [], []
-    monkeypatch.setattr(module.os, 'execv', lambda *a: restarts.append(a))
-    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=0))
+    seen = []
     read = d.slot_pcm
 
     def during(slot):
         api._code = {'old': 1}
-        seen.append((api.connection(), api.restart_if_changed(True), api.progress()['text'],
+        seen.append((api.connection(), api.update_if_changed(True), api.progress()['text'],
                      'already' in api.save_from_ep(7, '')['problem']))
         return read(slot)
     d.slot_pcm = during
     assert 'id' in api.save_from_ep(7, '')
-    assert seen == [('working', False, 'Reading sounds, 1 of 1', True)] and not restarts
+    assert seen == [('working', '', 'Reading sounds, 1 of 1', True)] and type(api) is Api
     assert api.connection() == 'connected'

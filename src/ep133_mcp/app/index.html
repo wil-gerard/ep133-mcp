@@ -104,9 +104,13 @@ function show(state) {
 
 async function watch() {
   show(await pywebview.api.connection().catch(() => 'unknown'));
-  // Only in front: a restart brings the window forward.
-  if (document.hasFocus() && await pywebview.api.restart_if_changed(!playing && !saving && !$('ask').open).catch(() => false) && playing)
-    say('A new version is ready. It opens when you pause.');
+  const code = await pywebview.api.update_if_changed(!playing && !saving && !$('ask').open).catch(() => '');
+  if (code === 'updated') {
+    sessionStorage.picked = picked ?? '';
+    location.reload();
+    return;
+  }
+  if (code === 'waiting' && playing) say('A new version is ready. It opens when you pause.');
   setTimeout(watch, 1000);
 }
 
@@ -115,7 +119,7 @@ const COVERS = [['#29304A','#8FA0E6'],['#40302B','#E88B66'],['#3A392A','#E3BE62'
   ['#35382A','#BFC76A'],['#2F333E','#C9CEDB'],['#3D2E38','#DB98BE'],['#2A3730','#8CC79A']];
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const cards = document.querySelector('.cards');
-let songs = [], picked = null, loaded = false, edits = 0;   // picked: the id of one version
+let songs = [], picked = sessionStorage.picked || null, loaded = false, edits = 0;   // picked: the id of one version
 
 const say = text => { $('status').textContent = text; };
 const songOf = id => songs.find(song => song.some(v => v.id === id));
