@@ -27,35 +27,34 @@ Saving, loading and device facts are in [project-library-mvp.md](project-library
 `dnnvhkfb` (the window) and `i881uaho` (saved projects) are done. `qvox5lkq` (play one) is built,
 and the owner is happy enough to move on; leave it open until they say they recognize a few
 projects. `l2vqwzmp` (save and load buttons) is done.
-**Start with `u6d0drom` (make room), below.** Then `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
+**`u6d0drom` (make room) waits for the owner's real try, below.** Then `606muvna` (sounds screen). After those, epic `jdxzlq8g`: find an instrument from a song. The pad
 editor, sound picker and patterns (`a2h7vntp`) come last.
 
-## Next: make room (`u6d0drom`)
+## Make room (`u6d0drom`): built, not yet tried for real
 
-The owner agreed to this order on 2026-12-28: pick a project on the EP-133 and clear it; the app
-checks that the library has a matching save with all its sounds, shows what goes and how much space
-comes back, asks, then clears the project and the sounds only it uses. Read the task in dex.
+**Waiting for:** the owner to pick a project and clear it from the page on their real EP-133.
 
-- **No approved design shows this.** Agree with the owner where the button goes before building.
-- **Reuse from save and load:** `Api._on_device`, `_show`, `_count` and `_explain`, and in the page
-  `ask`, `work` and `chooseSlot`. A clear must hold `Api._working` like they do.
-- **Unsaved, changed, or a sound missing from the save:** refuse and offer to save. Compare the
-  project's bytes with each save's, and each sound's CRC and metadata with `info.json`. A project
-  loaded from a save can differ from it when sounds moved to other slots. Saves imported from old
-  backups lack sound metadata, and many lack sounds.
-- **Clearing:** `clear_pads` leaves patterns and scenes. Writing an empty project's bytes with
-  `DeviceSession.write_project` clears everything. The open project cannot be cleared.
-- **Deleting sounds:** only those no other project's pads use; read all nine projects from the EP-133
-  at that moment, not a backup. Clear the project before deleting, so a failure leaves spare
-  sounds, not silent pads. `Deleter` in `safety/delete.py` and `list_samples` in `safety/library.py`
-  already do parts of this.
-- **On the EP-133 on 2026-12-28:** project 5 is a copy of project 4 (save "was p4 testing things"), so
-  it is a good first try if the owner agrees, but it frees no space while project 4 uses the same
-  sounds. Slots 900-904 (`rt-`) were project 5's test sounds; the owner had said not to clean them up.
-- **To test without the EP-133:** the `ep` fixture in `tests/test_app.py`, then a hidden window with that
-  pretend device and a copy of the library.
-- Done when the owner has cleared a saved project from the page on their real EP-133, and an unsaved
-  or changed one is refused in tests.
+- **On the page:** "Clear project N" at the right end of the bottom strip, following the numbers 1 to 9.
+  The owner approved the place and the steps on 2026-12-28. Same dialog as save and load.
+- **Code:** `Api.clear_from_ep` (without `confirm` it only checks), `RoomMaker` in `safety/make_room.py`,
+  `matching_save` in `safety/saved_projects.py`, `Deleter` for the sounds, and `protocol/blank.py`, the
+  proven recipe for an empty project, moved out of `tools/blank_project.py`.
+- **A save matches** when every file of the project is the same, apart from pads' slot numbers (a load
+  moves sounds), and each sound on the EP-133 has the same audio and settings as in the save. A sound
+  already gone from the EP-133 does not block. Changing only a fader or the tempo counts as changed.
+- **Refused:** open, already empty, not saved, changed, or a sound the save lacks. The last three offer to save.
+- **What it removes:** the project first, then sounds no other project's pads use. For the open project it
+  also reads what the pads hold live, because its file can be behind.
+- **`confirm` names exactly what would go.** If anything differs at the second look, it asks again.
+- **If it stops partway:** the project may be incomplete with all its sounds still there, or it is cleared
+  with spare sounds left. The page has no way to remove those; `delete_samples` does.
+- An emptied project keeps its tempo, faders and effect settings.
+- **Tested** in `tests/test_app.py` and in a hidden window with a pretend EP-133 holding two real saves.
+- **Read-only check on the real EP-133, 2026-12-28:** about 13 s per check, nearly all of it reading nine
+  projects; clearing reads them three times more. Project 5 was open. Project 1 matches "Project 1,
+  29 Nov": 10 sounds of its own, 0.3 MB. Project 2 is empty. Project 3 has changed since its save.
+  Project 4 is saved but all 16 of its sounds are used elsewhere, so clearing it frees nothing.
+  Projects 5 to 9 were not checked. 40.3 MB was free.
 
 ## Save and load buttons (`l2vqwzmp`): done
 
@@ -223,7 +222,7 @@ under a second: `uv run --no-sync python -m pytest -q tests/test_app.py tests/te
 tests/test_saved_projects.py tests/test_project_library.py tests/test_decode.py`.
 Run the whole suite once, in one plain run of about a minute, before merging to `main` or after
 changing shared code (`protocol/`, `device/`, code that writes to the EP-133). Most of that minute is
-song analysis and drum matching. 616 passed on 2026-12-28.
+song analysis and drum matching. 631 passed on 2026-12-28.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`
 reconnects it. Branch: `feat/project-library`, pushed, not merged.
