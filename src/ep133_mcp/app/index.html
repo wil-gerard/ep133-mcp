@@ -107,13 +107,20 @@ dialog .pill.go{background:var(--accent)}
 </style>
 </head>
 <body>
-<nav aria-label="App"><h1>EP-133</h1><button id="go-song">From a song</button><button id="go-projects" aria-current="page">Projects<span id="count"></span></button></nav>
+<nav aria-label="App"><h1>EP-133</h1><button id="go-sounds">Sounds</button><button id="go-song">From a song</button><button id="go-projects" aria-current="page">Projects<span id="count"></span></button></nav>
 <div class="right">
 <main id="projects">
 <div class="top"><h2>Projects</h2><span id="status" role="status"></span><button id="save" class="pill light"></button></div>
 <label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg><input id="search" aria-label="Search names and notes" placeholder="Search names and notes" autocomplete="off" spellcheck="false"></label>
 <div class="cards"></div>
 <div class="picked" hidden><p id="silent" role="status" hidden></p><p id="factory" hidden></p><div class="player"><button id="play"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor"/></svg></button><button id="back" aria-label="Previous scene">&#8592;</button><select id="part" aria-label="Scene or pattern"></select><button id="forward" aria-label="Next scene">&#8594;</button></div><input id="name" aria-label="Name" autocomplete="off" spellcheck="false"><select id="version" aria-label="Version"></select><input id="note" aria-label="Note" placeholder="What does it sound like?" autocomplete="off"><button id="load" class="pill go"></button></div>
+</main>
+<main id="sounds" hidden>
+<div class="top"><h2>Sounds</h2><span id="sounds-count"></span><button id="sounds-check" class="pill light">Check EP-133</button></div>
+<label class="search"><input id="sounds-search" aria-label="Search sounds" placeholder="Search names" autocomplete="off" spellcheck="false"></label>
+<div id="sounds-filter" role="group" aria-label="Which sounds"><button data-show="all">All sounds</button><button data-show="ep">On the EP-133</button><button data-show="mac">Only on this Mac</button></div>
+<p id="sounds-say" role="status" style="margin:0;color:var(--mute)"></p>
+<div id="sounds-list"></div>
 </main>
 <main id="song" hidden>
 <form class="top" id="song-open"><h2>From a song</h2><input id="song-link" class="link" aria-label="Song link or file" placeholder="Paste a YouTube or Spotify link" autocomplete="off" spellcheck="false"><select id="song-recent" class="link" aria-label="Songs on this Mac"></select><button class="pill light">Get song</button></form>
@@ -545,5 +552,6 @@ window.addEventListener('pywebviewready', () => {
 });
 </script>
 <script src="song.js"></script>
+<script src="sounds.js"></script>
 </body>
 </html>
