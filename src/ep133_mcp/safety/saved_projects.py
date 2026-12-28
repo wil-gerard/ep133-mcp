@@ -22,7 +22,7 @@ from ..protocol.projects import project_entry, read_pak
 from .capture import wav_pcm
 from .errors import InvalidDestination, VerificationFailed
 from .library import references, sound_index
-from .playback import parts, playback
+from .playback import factory_sounds, parts, playback
 from .project_library import INFO, PPAK, library_root, store
 
 SEEN = '.backups-read.json'
@@ -71,14 +71,17 @@ def _saves(root):
 
 def list_songs(root=None):
     """{'songs': [[version, ...], ...], 'unreadable': [...]}, newest version and newest song first."""
-    good, bad = _saves(root or library_root())
+    root = root or library_root()
+    good, bad = _saves(root)
+    factory = {slot: name for slot, (name, _) in factory_sounds(root).items()}
     songs = []
     for folder, info, decoded in good:
         notes = _notes(decoded)
         version = {'id': folder.name, 'name': info['name'], 'note': info['note'], 'saved_at': info['saved_at'],
                    'project': info['project'], 'bpm': info['bpm'], 'sounds': len(info['sounds']),
-                   'missing': len(info['missing_slots']), 'picture': _picture(decoded),
-                   'parts': parts(decoded, {sound['slot'] for sound in info['sounds']})}
+                   'missing': sum(slot not in factory for slot in info['missing_slots']),
+                   'picture': _picture(decoded),
+                   'parts': parts(decoded, {sound['slot'] for sound in info['sounds']}, factory)}
         same = [s for s in songs if any(notes and n and len(notes & n) > SAME_SONG * min(len(notes), len(n))
                                         for n, _ in s)]
         songs = [s for s in songs if s not in same] + [[(notes, version), *(v for s in same for v in s)]]

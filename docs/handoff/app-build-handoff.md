@@ -43,7 +43,7 @@ Done when the owner recognizes a few projects by ear. No device needed.
   note; the mute group works within one group; root note plays at original pitch. No pad with
   an attack has its sound saved, so attack is unheard.
 - A stored length of 0 plays the whole sound. A pad at level 0 counts as silent: in Project 3
-  of 13 Sep that is 125 bass notes, so 487 of its 809 notes can be heard.
+  of 13 Sep that is 125 bass notes, so 684 of its 809 notes can be heard.
 - Behind other windows, page timers run once a second. Notes are planned 3 seconds ahead.
 - Checked muted in real windows on a copy of the library: all ten songs, scene steps, pause,
   quick switching between projects. That shows sound comes out, not that it is right.
@@ -65,10 +65,17 @@ Done when the owner recognizes a few projects by ear. No device needed.
 | 23 | 0 one-shot, 1 key, 2 legato |
 | 24 | root note; probably the note that plays at original pitch |
 
-- **Many old projects are partly silent.** Notes whose sound is saved: Project 7 has 1 of
-  376, Project 8 159 of 772, Project 9 274 of 1182; Project 1 of 29 Nov has all 58,
-  Project 2 62 of 63, Project 3 of 13 Sep 612 of 809. Test with
-  the last three.
+- **Factory sounds fill the gaps (2026-12-28).** Many old projects use sounds that were gone
+  from the EP-133 before the first backup; no backup holds them. The owner had
+  `~/Documents/ep133-library/factory-sounds.pak` downloaded from Teenage Engineering's sample
+  tool (`/apps/ep-sample-tool/assets/ep-133-factory-content-DRyE_DHC.pak`, 27 MB, SHA-256 starts
+  `036afe24`). The app reads it only when a save lacks a sound, matches by slot number, and names
+  the filled-in sounds above the player. Saves and the EP-133 are not changed; without the file
+  the gaps are silent. Never commit it.
+- **How sure the matches are:** 12 sounds have exactly the length the pads saved. 19, 214 and 321
+  (Projects 7 and 9) do not, so they may be wrong. The other matches have no saved length to compare.
+  33, 35 and 612 are not in the pack: still missing. Notes with a sound now, before level 0:
+  Project 7 360 of 376, Project 8 765 of 772, Project 9 and Project 3 of 13 Sep all.
 - **Left out:** effects, time-stretch, song mode, and Save and Load buttons (`l2vqwzmp`).
 
 ## The Projects page (`i881uaho`): done
@@ -141,7 +148,7 @@ How the app works, learned the hard way:
 
 ## Checks
 
-606 tests passed on 2026-12-21. Split the suite into parts and run them at once: about 30
+607 tests passed on 2026-12-28. Split the suite into parts and run them at once: about 30
 seconds in six parts.
 `audio-separator` is installed as a uv tool, with its model in
 `~/.cache/ep133-mcp/models`. A running ep133 server keeps old code until `/mcp`

@@ -1,5 +1,6 @@
 import base64
 import struct
+import zipfile
 
 import pytest
 
@@ -49,10 +50,10 @@ def test_scenes_are_shown_once_and_other_patterns_follow(tmp_path):
          'a08': pattern(), 'b01': pattern()},
         {'a/p07': pad_record(40), 'a/p08': pad_record(41)})
     assert version['parts'] == [
-        {'name': 'Scene 1', 'patterns': [['A', 1]], 'notes': 2, 'heard': 2},
-        {'name': 'Scene 3', 'patterns': [['A', 2]], 'notes': 1, 'heard': 0},     # slot 41 is not in the save
-        {'name': 'Scene 5', 'patterns': [], 'notes': 0, 'heard': 0},
-        {'name': 'Pattern A 7', 'patterns': [['A', 7]], 'notes': 1, 'heard': 1}]
+        {'name': 'Scene 1', 'patterns': [['A', 1]], 'notes': 2, 'heard': 2, 'factory': []},
+        {'name': 'Scene 3', 'patterns': [['A', 2]], 'notes': 1, 'heard': 0, 'factory': []},     # slot 41 is not in the save
+        {'name': 'Scene 5', 'patterns': [], 'notes': 0, 'heard': 0, 'factory': []},
+        {'name': 'Pattern A 7', 'patterns': [['A', 7]], 'notes': 1, 'heard': 1, 'factory': []}]
 
 
 def test_a_pad_turned_down_to_zero_is_not_heard(tmp_path):
@@ -86,3 +87,24 @@ def test_a_pad_without_a_length_plays_the_whole_sound(tmp_path):
 def test_playing_stays_inside_the_library(tmp_path):
     with pytest.raises(InvalidDestination):
         play_save('../outside', tmp_path)
+
+
+def test_factory_sounds_fill_only_the_missing_ones(tmp_path):
+    (tmp_path / 'factory-sounds.pak').write_bytes(b'not a zip')     # ignored until it can be read
+    root, version = saved(
+        tmp_path, {1: (1, 1, 1, 1)}, {'a01': pattern(note(0), note(24, pad=8), note(48, pad=9))},
+        {'a/p07': pad_record(40), 'a/p08': pad_record(41, start=10, length=50), 'a/p09': pad_record(42)})
+    before = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
+    assert (version['missing'], version['parts'][0]['heard']) == (2, 1)
+    other = wav()[:-2] + b'zz'
+    with zipfile.ZipFile(tmp_path / 'factory-sounds.pak', 'w') as z:
+        z.writestr('/sounds/040 factory kick.wav', other)
+        z.writestr('/sounds/041 factory snare.wav', other)
+    version = list_songs(root)['songs'][0][0]
+    assert version['missing'] == 1
+    assert version['parts'] == [
+        {'name': 'Scene 1', 'patterns': [['A', 1]], 'notes': 3, 'heard': 2, 'factory': ['factory snare']}]
+    out = play_save(version['id'], root)
+    assert {slot: base64.b64decode(data) for slot, data in out['sounds'].items()} == {40: wav(), 41: other}
+    assert out['pads']['A8']['start'] == 10 / 46875
+    assert {p: p.read_bytes() for p in root.rglob('*') if p.is_file()} == before
