@@ -24,9 +24,11 @@ from ..safety.backup import BackupRegistry
 from ..safety.delete import Deleter
 from ..safety.errors import JournalError
 from ..safety.import_project import Importer
+from ..safety.install import Installer
 from ..safety.journal import Journal, journal_root
 from ..safety.make_room import RoomMaker
 from ..safety.project_library import save_project
+from .put import put_on_pad
 
 _FLOCK = "qqihh"  # macOS struct flock: start, length, pid, type, whence
 _log = logging.getLogger(__name__)
@@ -46,6 +48,7 @@ class Api:
         # A clear needs a matching save instead.
         backups, journal = BackupRegistry(required=False), Journal(journal_root())
         self._importer = Importer(backups, journal)
+        self._installer = Installer(backups, journal)
         self._room = RoomMaker(Deleter(backups, journal, confirm_required=False), journal)
         self._code = self._broken = _code()
 
@@ -176,6 +179,16 @@ class Api:
                     'remove': len(answer['remove']), 'bytes': sum(sound['bytes'] for sound in answer['remove']),
                     'kept': answer['kept'], 'kept_for': answer['kept_for']}
         return self._on_device(work)
+
+    def put_on_pad(self, sound: dict, project: int | None = None, group: str | None = None, pad: int | None = None,
+                   confirm: str | None = None) -> dict:
+        """Put {'name', 'audio' or 'slot'} on a pad. Without `confirm`, only say what each pad of a project holds.
+
+        {'project', 'pads': {'A1': {'name', 'confirm'}}}, with 'changed' when `confirm` no longer fits,
+        {'put': name, 'slot', 'project'} or {'problem'}. No project means the one open on the EP-133.
+        """
+        return self._on_device(lambda device: put_on_pad(
+            self._installer, device, sound, project, group, pad, confirm, self._show))
 
     def recent_songs(self) -> list[dict]:
         """Songs already on this Mac: [{'id', 'title'}], newest first."""
