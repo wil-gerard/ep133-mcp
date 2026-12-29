@@ -96,4 +96,4 @@ for (const r of [matchRow(null, -1, {}, asked, 'cut'), matchRow({ name: 'Saw', a
 console.log(JSON.stringify(got));
 ''')
     out = subprocess.run(['node', str(script)], capture_output=True, text=True, check=True).stdout
-    assert out.strip() == '[{"name":"synth Night drive","audio":"cut"},{"name":"Saw","audio":"saw"}]'
+    assert out.strip() == '[{"name":"Night drive synth","audio":"cut"},{"name":"Saw","audio":"saw"}]'

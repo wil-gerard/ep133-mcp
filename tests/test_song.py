@@ -149,7 +149,7 @@ def test_a_pulse_opens_on_every_hit_and_is_found_again():
         hz = np.fft.rfftfreq(len(part), 1 / RATE)
         return 10 * np.log10((np.abs(np.fft.rfft(part * np.hanning(len(part))))[(hz >= low) & (hz < high)] ** 2).sum())
     buzz, low = ([loudness(*band, .96 + at) for at in (.01, .19)] for band in ((800, 3000), (0, 150)))
-    assert buzz[0] - buzz[1] > 10 and abs(low[0] - low[1]) < 4
+    assert buzz[0] - buzz[1] > 10 and abs(low[0] - low[1]) < 6         # 40 ms holds only two waves of this note
 
 
 def test_drums_that_do_not_split_leave_the_other_parts(home, monkeypatch):

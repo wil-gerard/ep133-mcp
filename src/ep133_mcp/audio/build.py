@@ -169,11 +169,11 @@ def pulse(y, rate: int, near: float) -> float | None:
     at, length = np.arange(len(onsets)), len(y) / rate
     if length < 4 * near:
         return None
-    best = (0.0, near)
+    best = (0.0, near)                          # the median: one loud hit is not a pulse
     for every in np.linspace(.85 * near, 1.15 * near, 121):
         for phase in np.linspace(0, every, 24, endpoint=False):
             beats = np.arange(phase, length, every) * rate / hop
-            best = max(best, (float(np.interp(beats, at, onsets).mean()), float(every)))
+            best = max(best, (float(np.median(np.interp(beats, at, onsets))), float(every)))
     return best[1] if best[0] > 2 * onsets.mean() else None
 
 
