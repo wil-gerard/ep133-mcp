@@ -26,7 +26,7 @@ from ..safety.preflight import RATE as DEVICE_RATE
 from ..safety.project_library import library_root
 from . import build, deps
 from . import freesound as fs
-from .analysis import DEMUCS_MODEL
+from .analysis import DEMUCS_MODEL, track_beats
 from .drums import split_drums
 from .errors import AudioError, FetchFailed, InvalidReference
 from .kit import MAX_SLICE_S, PITCH_RANGES, cut_slice, part_hits, pitched_onsets
@@ -41,9 +41,11 @@ QUERIES = {"kick": ("kick drum one shot", "808 kick", "house kick"),
            "bass": ("synth bass note", "bass one shot", "sub bass note"),
            "melodic": ("synth stab", "synth one shot", "analog synth note")}
 MAX_SECTION_S = 30.0
+TEMPO_S = 60.0
 MAX_SOUND_S = 4.0            # a pick, and every sound offered for it
 OPTIONS = 6
 RING_S = 0.3
+MINE = "My sounds"
 _measured: dict[tuple[int, str], dict | None] = {}      # working out a note takes a fifth of a second
 _measuring = threading.Lock()
 
@@ -96,8 +98,36 @@ def recent() -> list[dict]:
     return [song for _, song in sorted(songs, key=lambda item: -item[0])]
 
 
+def _tempo(audio: Path, kept: Path) -> dict | None:
+    """{'bpm', 'sure'} from a minute in the middle of a song, measured once; None when it has no beat."""
+    import librosa
+    import numpy as np
+    import soundfile as sf
+
+    try:
+        return json.loads(kept.read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        rate, length = sf.info(str(audio)).samplerate, sf.info(str(audio)).duration
+        y, _ = sf.read(str(audio), start=int(max(0.0, (length - TEMPO_S) / 2) * rate), frames=int(TEMPO_S * rate),
+                       dtype="float32", always_2d=True)
+    except RuntimeError:                # a format only ffmpeg reads: the MP3 made for the page is the same song
+        y, rate = librosa.load(str(kept.with_name("play.mp3")), sr=22050, duration=TEMPO_S, mono=False)
+        y = y.reshape(-1, y.shape[-1]).T
+    method, beats, _ = track_beats(y.mean(axis=1), rate)
+    tempo = None
+    if len(beats) > 8:
+        gaps = np.diff(beats)
+        steady = gaps[np.abs(gaps - np.median(gaps)) <= .15 * np.median(gaps)]
+        # librosa alone took a shuffled 77.5 for 118, so only the stronger tracker is trusted
+        tempo = {"bpm": round(60 / float(steady.mean()), 1), "sure": method == "beat_this" and len(steady) >= .8 * len(gaps)}
+    kept.write_text(json.dumps(tempo))
+    return tempo
+
+
 def open_song(link: str) -> dict:
-    """Fetch a song, or find it again: {'id', 'title', 'audio'} with the whole song as MP3 bytes."""
+    """Fetch a song, or find it again: {'id', 'title', 'tempo', 'audio'} with the whole song as MP3 bytes."""
     known = {song["id"]: song["title"] for song in recent()}
     song = link if link in known else youtube_video_id(link) if classify(link) == "youtube" else None
     if song not in known:
@@ -112,7 +142,9 @@ def open_song(link: str) -> dict:
         (_sources() / song / "song.json").write_text(json.dumps(info, indent=2) + "\n")
         known[song] = source.title
     audio, _ = _song_file(song)
-    return {"id": song, "title": known[song], "audio": _mp3(audio, _sources() / song / "play.mp3")}
+    folder = _sources() / song
+    mp3 = _mp3(audio, folder / "play.mp3")
+    return {"id": song, "title": known[song], "tempo": _tempo(audio, folder / "tempo.json"), "audio": mp3}
 
 
 def _separate(clip: Path, folder: Path) -> None:
@@ -255,6 +287,11 @@ def find_matches(section: str, part: str, start: float, end: float, words: str =
     return _closest(segment, sr, cls, candidates, step)
 
 
+def my_sounds() -> Path:
+    """The folder of sounds the owner saved from a song."""
+    return library_root().parent / MINE
+
+
 def _library_sounds() -> dict[str, tuple[str, str, bytes]]:
     """{content: (name, where it is, WAV bytes)} for the exported sounds and those in saved projects, each once."""
     sounds: dict[str, tuple[str, str, bytes]] = {}
@@ -264,10 +301,11 @@ def _library_sounds() -> dict[str, tuple[str, str, bytes]]:
         if slot:
             name, where = slot[2], f"Sound {int(slot[1])} {where}"
         sounds.setdefault(hashlib.sha256(data).hexdigest()[:24], (name, where, data))
+    for path in sorted(my_sounds().glob("*.wav")):              # first, so a sound also kept elsewhere is found here
+        data = path.read_bytes()
+        sounds[hashlib.sha256(data).hexdigest()[:24]] = (path.stem, MINE, data)
     for path in sorted(library_root().parent.glob("*.wav")):
         add(path.stem, "in your library", path.read_bytes())
-    for path in sorted((references_dir() / "built").glob("*.wav")):
-        add(path.stem, "Built for you", path.read_bytes())
     for path in sorted(library_root().glob("*/project.ppak"), reverse=True):
         try:
             project = json.loads((path.parent / "info.json").read_text())["name"]

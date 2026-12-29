@@ -131,7 +131,7 @@ function drawSong() {
   const length = song.buffer.duration;
   wave($('song-whole'), song.buffer, 0, length, '#8A91A1', [from, until()]);
   wave($('song-near'), song.buffer, from, until(), '#8A91A1', box, 'section');
-  $('song-times').textContent = `${clock(box[0])} to ${clock(box[1])}, ${(box[1] - box[0]).toFixed(1)} seconds`;
+  $('song-times').textContent = `${clock(box[0])} to ${clock(box[1])}, ${(box[1] - box[0]).toFixed(1)} seconds${song.tempo && ` \u00b7 ${song.tempo}`}`;
 }
 
 function drawPart(p) {
@@ -202,6 +202,11 @@ function wake() {
   return context.resume();
 }
 
+function tempoText(tempo) {
+  if (!tempo) return '';
+  return `${tempo.sure ? '' : 'about '}${tempo.bpm} BPM`;
+}
+
 async function openSong(link) {
   if (!link.trim()) return;
   wake();
@@ -209,7 +214,7 @@ async function openSong(link) {
   const answer = await songWork(() => pywebview.api.open_song(link));
   if (!answer) return;
   try {
-    song = { id: answer.id, title: answer.title, buffer: await decode(answer.audio) };
+    song = { id: answer.id, title: answer.title, tempo: tempoText(answer.tempo), buffer: await decode(answer.audio) };
   } catch {
     return songSay('This song could not be played.');
   }
@@ -217,7 +222,7 @@ async function openSong(link) {
   box = [0, Math.min(8, song.buffer.duration)];
   clearParts();
   drawSong();
-  songSay(`${song.title}. Drag over the section you want, up to ${LONGEST} seconds.`);
+  songSay(`${song.title}${song.tempo && `, ${song.tempo}`}. Drag over the section you want, up to ${LONGEST} seconds.`);
 }
 
 function clearParts() {
@@ -320,6 +325,8 @@ async function find() {
 }
 
 function matchRow(m, i, buffer, asked, audio) {
+  // Built sounds are named after their song: 'Built sound' says nothing on the Sounds screen.
+  const name = m && asked.from !== 'build' ? m.name : `${asked.song.replace(/^.* - |\(.*?\)/g, '').trim()} ${asked.part === 'both' ? 'bass and synth' : asked.part}${i > 0 ? ` ${i + 1}` : ''}`;
   const key = 'match ' + i, play = element('button', 'round');
   play.dataset.key = key;
   play.textContent = '\u25B6';
@@ -328,10 +335,21 @@ function matchRow(m, i, buffer, asked, audio) {
   const put = element('button', 'pill', 'Put on pad');
   put.onclick = () => {
     hush();
-    putOnPad({ name: m?.name ?? `${asked.part} ${asked.song}`, audio });
+    putOnPad({ name, audio }, where => went(`On your EP-133: ${where}`));
   };
-  if (!m) return element('div', 'match', play, element('div', '', element('b', '', 'From the song')), put);
-  const row = element('div', 'match', play, element('div', '', element('b', '', m.name), element('span', '', m.about)));
+  const save = element('button', 'pill', 'Save');
+  save.onclick = () => {
+    hush();
+    saveSound(name, audio, saved => {
+      const link = element('button', 'went', `Saved in My sounds as ${saved}`);
+      link.onclick = () => showMine(saved);
+      went(link);
+    });
+  };
+  const about = element('div', '', element('b', '', m?.name ?? 'From the song'), element('span', '', m?.about ?? ''));
+  const went = where => about.append(element('span', 'went', where));       // stays on the row, so it is clear where the sound is
+  if (!m) return element('div', 'match', play, about, save, put);
+  const row = element('div', 'match', play, about);
   const verdicts = [['Close', true], ['Not close', false]].map(([label, close]) => {
     const b = element('button', 'pill', label);
     b.setAttribute('aria-pressed', 'false');
@@ -345,7 +363,7 @@ function matchRow(m, i, buffer, asked, audio) {
     };
     return b;
   });
-  row.append(...verdicts, put);
+  row.append(...verdicts, save, put);
   return row;
 }
 

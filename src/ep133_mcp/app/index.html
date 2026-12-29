@@ -100,6 +100,8 @@ dialog .pill.go{background:var(--accent)}
 #song-matches{flex:none;display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
 .match{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;background:var(--panel)}
 .match div{flex:1;min-width:0}
+.match .went{display:block;padding:0;color:var(--accent);font-size:14px;text-align:left}
+.match button.went:hover{text-decoration:underline}
 .match b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .match span{color:var(--mute);font-size:14px}
 .match .pill{height:36px;background:var(--on)}
@@ -118,7 +120,7 @@ dialog .pill.go{background:var(--accent)}
 <main id="sounds" hidden>
 <div class="top"><h2>Sounds</h2><span id="sounds-count"></span><button id="sounds-check" class="pill light">Check EP-133</button></div>
 <label class="search"><input id="sounds-search" aria-label="Search sounds" placeholder="Search names" autocomplete="off" spellcheck="false"></label>
-<div id="sounds-filter" role="group" aria-label="Which sounds"><button data-show="all">All sounds</button><button data-show="ep">On the EP-133</button><button data-show="mac">Only on this Mac</button></div>
+<div id="sounds-filter" role="group" aria-label="Which sounds"><button data-show="all">All sounds</button><button data-show="mine">My sounds</button><button data-show="ep">On the EP-133</button><button data-show="mac">Only on this Mac</button></div>
 <p id="sounds-say" role="status" style="margin:0;color:var(--mute)"></p>
 <div id="sounds-list"></div>
 </main>

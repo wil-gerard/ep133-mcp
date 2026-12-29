@@ -1,4 +1,5 @@
 // Sounds: every sound on this Mac and on the EP-133, each once. Search, filter, play, put on a pad.
+const MY_SOUNDS = 'My sounds';
 let soundRows = [], soundsChecked = false, soundShow = 'all', checkingSounds = false;
 
 document.head.append(element('style', '', `
@@ -51,6 +52,11 @@ function soundLine(row) {
     element('i', '', row.seconds === null ? '' : `${row.seconds} s`),
     element('i', '', !soundsChecked ? '' : row.ep.length ? 'On EP' : 'Only on this Mac'));
   main.onclick = () => playSound(row, line);
+  if (row.where === MY_SOUNDS) {
+    const show = element('button', 'pill', 'Show in Finder');
+    show.onclick = () => pywebview.api.show_sound(row.name);
+    line.append(show);
+  }
   if (typeof putOnPad === 'function') {
     const put = element('button', 'pill', 'Put on pad');
     put.onclick = () => putSound(row);
@@ -63,15 +69,15 @@ function soundLine(row) {
 function drawSounds() {
   const words = $('sounds-search').value.trim().toLowerCase();
   const shown = soundRows.filter(row =>
-    (soundShow === 'all' || (soundShow === 'ep') === Boolean(row.ep.length)) &&
+    (soundShow === 'all' || soundShow === 'mine' && row.where === MY_SOUNDS || soundShow !== 'mine' && (soundShow === 'ep') === Boolean(row.ep.length)) &&
     `${row.name} ${row.ep.map(s => s.name).join(' ')} ${soundDetail(row)}`.toLowerCase().includes(words));
   for (const b of $('sounds-filter').children) {
     b.setAttribute('aria-pressed', b.dataset.show === soundShow);
-    b.disabled = b.dataset.show !== 'all' && !soundsChecked;
+    b.disabled = ['ep', 'mac'].includes(b.dataset.show) && !soundsChecked;
   }
   $('sounds-count').textContent = plural(shown.length, 'sound');
   $('sounds-list').replaceChildren(...shown.map(soundLine));
-  if (!shown.length) $('sounds-list').append(element('p', '', soundRows.length ? 'No sound matches.' : 'No sounds yet.'));
+  if (!shown.length) $('sounds-list').append(element('p', '', soundShow === 'mine' && !words ? 'Sounds you save from a song show up here.' : soundRows.length ? 'No sound matches.' : 'No sounds yet.'));
 }
 
 function takeSounds(answer) {
@@ -89,6 +95,28 @@ async function openSounds() {
   } catch {
     soundSay('Your sounds could not be read. Quit and reopen this app.');
   }
+}
+
+// Ask for a name and keep a sound. done(name) is called once it is saved.
+function saveSound(name, audio, done) {
+  const title = 'Save this sound';
+  ask(title, ['It goes to My sounds: on the Sounds screen, and in Documents, ep133-library, My sounds on this Mac.'], 'Save', async () => {
+    const answer = await work(title, () => pywebview.api.save_sound($('ask-name').value.trim() || name, audio));
+    if (answer.problem) return ask(title, [answer.problem]);
+    ask('Saved', [`${answer.name} is in My sounds.`], 'Show it', () => {
+      $('ask').close();
+      showMine(answer.name);
+    });
+    done(answer.name);
+  }, true);
+  $('ask-name').value = name;
+  $('ask-name').select();
+}
+
+function showMine(name) {
+  soundShow = 'mine';
+  $('sounds-search').value = name;
+  openSounds();
 }
 
 async function checkSounds() {

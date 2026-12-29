@@ -5,14 +5,18 @@ Two sounds are the same when their audio is, whatever they are called.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
+import re
+import subprocess
 import wave
 import zlib
 
 from ..audio import song as _song
 from ..safety import library
 from ..safety.capture import wav_pcm
+from .put import _write_wav
 
 _audio: dict[str, bytes] = {}       # {key: WAV bytes} of the Mac's sounds, from the last listing
 _ep: list[dict] | None = None       # what the last check found on the EP-133
@@ -50,6 +54,24 @@ def audio(key: str) -> bytes:
     if key not in _audio:
         listing()
     return _audio.get(key, b'')
+
+
+def save(name: str, sound: str) -> dict:
+    """Keep base64 WAV or FLAC in My sounds, as the EP-133 wants it: {'name'}. Never replaces a file."""
+    folder = _song.my_sounds()
+    folder.mkdir(parents=True, exist_ok=True)
+    wanted = ' '.join(re.sub(r'[^\w .()#-]', ' ', name).split()).strip('. ')[:60] or 'Sound'
+    path, n = folder / f'{wanted}.wav', 2
+    while path.exists():
+        path, n = folder / f'{wanted} {n}.wav', n + 1
+    _write_wav(base64.b64decode(sound), path)
+    return {'name': path.stem}
+
+
+def show_in_finder(name: str) -> None:
+    path = _song.my_sounds() / f'{name}.wav'
+    if path.parent == _song.my_sounds() and path.is_file():
+        subprocess.run(['open', '-R', str(path)], check=False)
 
 
 def _seconds(data: bytes) -> float | None:

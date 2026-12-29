@@ -219,6 +219,18 @@ class Api:
     def undo_pad(self) -> dict:
         return self._on_device(lambda device: pads.undo(self._params, device))
 
+    def save_sound(self, name: str, sound: str) -> dict:
+        """Keep a sound in My sounds on this Mac: {'name'} or {'problem'}."""
+        try:
+            return _sounds.save(name, sound)
+        except Exception:
+            _log.exception('saving a sound failed')
+            return {'problem': 'The sound could not be saved. Check that your Mac has free space.'}
+
+    def show_sound(self, name: str) -> None:
+        """Show a sound from My sounds in Finder."""
+        _sounds.show_in_finder(name)
+
     def recent_songs(self) -> list[dict]:
         """Songs already on this Mac: [{'id', 'title'}], newest first."""
         return _song.recent()

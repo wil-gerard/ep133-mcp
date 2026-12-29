@@ -1,4 +1,5 @@
 // Put one sound on a pad: putOnPad({ name, audio }) with base64 WAV or FLAC, or putOnPad({ name, slot }) for a sound on the EP-133.
+// done(where) is called once it is there, with words such as 'project 4, A, pad 7'.
 const PAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'ENTER'];      // pad 1 to 12, as printed on the EP-133
 document.head.append(element('style', '', `
 .put{display:flex;flex-direction:column;gap:12px}
@@ -10,7 +11,7 @@ document.head.append(element('style', '', `
 .put .pads button{height:48px;padding:0 10px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .put .pads span{margin-left:8px;font-weight:400;font-size:14px}`));
 
-function putOnPad(sound) {
+function putOnPad(sound, done = () => {}) {
   const title = `Put ${sound.name} on a pad`, about = { name: sound.name, slot: sound.slot };
   let project = null, group = 'A', pad = null, pads = {};
   const label = () => `${group}, pad ${PAD_KEYS[pad - 1]}`;
@@ -60,7 +61,9 @@ function putOnPad(sound) {
       { ...about, audio: sound.audio }, project, group, pad, pads[group + pad].confirm));
     if (answer.problem) return ask(title, [answer.problem], 'Try again', () => look(project));
     if (!answer.put) return show(answer);
-    ask(`${answer.put} is on ${label()}`, [`It is in project ${project}. The app checked the pad on your EP-133.`]);
+    const where = `project ${project}, ${label()}`;
+    ask('It is on your EP-133', [`${answer.put} is on ${where}. The app checked the pad.`]);
+    done(where);
   };
 
   look(null);
