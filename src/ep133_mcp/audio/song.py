@@ -266,6 +266,8 @@ def _library_sounds() -> dict[str, tuple[str, str, bytes]]:
         sounds.setdefault(hashlib.sha256(data).hexdigest()[:24], (name, where, data))
     for path in sorted(library_root().parent.glob("*.wav")):
         add(path.stem, "in your library", path.read_bytes())
+    for path in sorted((references_dir() / "built").glob("*.wav")):
+        add(path.stem, "Built for you", path.read_bytes())
     for path in sorted(library_root().glob("*/project.ppak"), reverse=True):
         try:
             project = json.loads((path.parent / "info.json").read_text())["name"]
@@ -338,12 +340,16 @@ def build_sound(section: str, part: str, start: float, end: float, step=lambda t
     settings, levels, _ = build.build(segment, sr, notes, build.BUILD_S, step)
     names = [librosa.midi_to_note(note, unicode=False) for note in notes]
     loudest = notes[levels.index(max(levels))]
-    made = [("Built sound", f"Plays {', '.join(names)}", notes, levels)]
+    made = [("Built sound", f"Plays {', '.join(names)}", notes, levels, None)]
+    whole, _ = fs.load_mono(_part_file(section, part))
+    every = build.pulse(whole, sr, len(segment) / sr) if len(segment) < sr else None
+    if every:
+        made.append(("Pulses by itself", f"{', '.join(names)}, hit {1 / every:.1f} times a second like the song", notes, levels, every))
     if len(notes) > 1:
-        made.append(("One note of it", f"{librosa.midi_to_note(loudest, unicode=False)}, to play your own notes with", [loudest], [0]))
+        made.append(("One note of it", f"{librosa.midi_to_note(loudest, unicode=False)}, to play your own notes with", [loudest], [0], None))
     matches = []
-    for i, (name, about, play, loud) in enumerate(made):
-        y = build.render(settings, play, loud, MAX_SOUND_S, ring=RING_S)
+    for i, (name, about, play, loud, again) in enumerate(made):
+        y = build.render(settings, play, loud, MAX_SOUND_S, ring=RING_S, every=again)
         y = y[:int(fs.trim_bounds(y, build.RATE, MAX_SOUND_S)[1] * build.RATE)]
         matches.append({"id": f"built {i}", "name": name, "about": about, "retuned": 0,
                         "distance": round(fs.tone_distance(segment, sr, y, build.RATE), 1),

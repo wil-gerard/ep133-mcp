@@ -120,14 +120,14 @@ def test_a_sound_is_built_with_the_notes_of_the_song(home, monkeypatch):
 
 @pytest.mark.parametrize('notes', [[36], [60], [50, 53, 57, 62], [60, 64, 67]])
 def test_notes_are_read_from_a_sound(notes):
-    y = build.render([.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, .5, .8, 0], notes, [0] * len(notes), 1.0)
+    y = build.render([.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, .5, .8, 0, 0], notes, [0] * len(notes), 1.0)
     found = build.find_notes(y, build.RATE)
     assert found[0] == notes[0]
     assert {n % 12 for n in found} == {n % 12 for n in notes}
 
 
 def test_a_built_sound_goes_on_after_a_short_pick(home, monkeypatch):
-    held, dying = [.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, .5, 1, 0], [.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, -1, 0, 0]
+    held, dying = [.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, .5, 1, 0, 0], [.6, 8, 11, .7, 1, .2, 2, 1, .5, -2, -1, 0, 0, 0]
     api = Api()
     _, parts = split(api, home)
     for settings, least, most in ((held, 3.5, 4.0), (dying, 0.2, 1.0)):
@@ -136,6 +136,20 @@ def test_a_built_sound_goes_on_after_a_short_pick(home, monkeypatch):
         y, sr = sf.read(io.BytesIO(base64.b64decode(found['matches'][0]['audio'])))
         assert least < len(y) / sr <= most
         assert np.abs(y[-int(.01 * sr):]).max() < .1 * np.abs(y).max()      # rings out, no sudden stop
+
+
+def test_a_pulse_opens_on_every_hit_and_is_found_again():
+    steady_and_closing = [.7, 9, 6.9, 1.5, 1, 0, 2, 1, .5, -2.5, .5, 1, 4, -1]
+    y = build.render(steady_and_closing, [33], [0], 3.0, every=.24)
+    assert build.pulse(y, build.RATE, .22) == pytest.approx(.24, abs=.003)
+    assert build.pulse(build.render(steady_and_closing, [33], [0], 3.0), build.RATE, .22) is None
+
+    def loudness(low, high, start):
+        part = y[int(start * RATE):int((start + .04) * RATE)]
+        hz = np.fft.rfftfreq(len(part), 1 / RATE)
+        return 10 * np.log10((np.abs(np.fft.rfft(part * np.hanning(len(part))))[(hz >= low) & (hz < high)] ** 2).sum())
+    buzz, low = ([loudness(*band, .96 + at) for at in (.01, .19)] for band in ((800, 3000), (0, 150)))
+    assert buzz[0] - buzz[1] > 10 and abs(low[0] - low[1]) < 4
 
 
 def test_drums_that_do_not_split_leave_the_other_parts(home, monkeypatch):
